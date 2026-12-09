@@ -1,0 +1,5 @@
+"use client";
+import AuthButton from "@/components/auth-button";
+import { auth } from "@/lib/firebase";
+import { useEffect, useState } from "react";
+export default function ProfilePage() { const [orders, setOrders] = useState<unknown[]>([]); useEffect(() => { const run = async () => { const user = auth.currentUser; if (!user) return; const token = await user.getIdToken(); const r = await fetch("/api/v1/orders", { headers: { Authorization: `Bearer ${token}` } }); const x = await r.json(); setOrders(x.data ?? []); }; return auth.onAuthStateChanged(() => void run()); }, []); return <main className="mx-auto max-w-4xl px-4 py-12"><div className="flex items-center justify-between"><h1 className="text-4xl font-bold">Profile</h1><AuthButton /></div><p className="mt-3 text-coffee-700">Google members earn loyalty points when staff marks an order paid.</p><section className="mt-8 rounded-2xl bg-white p-6 shadow-sm"><h2 className="font-bold">Order history</h2><pre className="mt-4 overflow-auto text-sm">{JSON.stringify(orders, null, 2)}</pre></section></main> }

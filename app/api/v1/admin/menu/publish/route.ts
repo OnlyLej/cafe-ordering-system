@@ -1,0 +1,2 @@
+import { adminDb } from "@/lib/firebase-admin"; import { requireUser } from "@/lib/auth"; import { revalidatePath } from "next/cache";
+/** Publishes the current menu and records an audit event. */ export async function POST(request:Request){const user=await requireUser(request,["admin"]);await adminDb.collection("menuVersions").add({publishedAt:new Date(),publishedBy:user.uid});await adminDb.collection("auditLogs").add({action:"menu.publish",actorId:user.uid,createdAt:new Date()});revalidatePath("/menu");return Response.json({data:{published:true}})}

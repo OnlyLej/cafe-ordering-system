@@ -1,0 +1,8 @@
+rules_version = '2';
+service cloud.firestore { match /databases/{database}/documents {
+  function signedIn() { return request.auth != null; }
+  match /{document=**} { allow read: if signedIn() && resource.data.uid == request.auth.uid; allow write: if false; }
+  match /menuCategories/{id} { allow read: if true; allow write: if false; }
+  match /menuItems/{id} { allow read: if true; allow write: if false; }
+  match /songRequests/{id} { allow read: if signedIn(); allow write: if false; }
+} }

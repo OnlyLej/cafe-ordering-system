@@ -1,0 +1,164 @@
+{
+    "openapi":  "3.0.3",
+    "info":  {
+                 "title":  "Cafe API",
+                 "version":  "1.0.0"
+             },
+    "servers":  [
+                    {
+                        "url":  "/api/v1"
+                    }
+                ],
+    "paths":  {
+                  "/menu":  {
+                                "get":  {
+                                            "summary":  "Published menu",
+                                            "responses":  {
+                                                              "200":  {
+                                                                          "description":  "Menu"
+                                                                      }
+                                                          }
+                                        }
+                            },
+                  "/reservations":  {
+                                        "post":  {
+                                                     "summary":  "Create reservation",
+                                                     "responses":  {
+                                                                       "201":  {
+                                                                                   "description":  "Created"
+                                                                               }
+                                                                   }
+                                                 }
+                                    },
+                  "/orders":  {
+                                  "post":  {
+                                               "summary":  "Create staff order",
+                                               "security":  [
+                                                                {
+                                                                    "bearerAuth":  [
+
+                                                                                   ]
+                                                                }
+                                                            ],
+                                               "responses":  {
+                                                                 "201":  {
+                                                                             "description":  "Created"
+                                                                         }
+                                                             }
+                                           }
+                              },
+                  "/admin/menu/items":  {
+                                            "post":  {
+                                                         "summary":  "Create menu item",
+                                                         "security":  [
+                                                                          {
+                                                                              "bearerAuth":  [
+
+                                                                                             ]
+                                                                          }
+                                                                      ],
+                                                         "responses":  {
+                                                                           "201":  {
+                                                                                       "description":  "Created"
+                                                                                   }
+                                                                       }
+                                                     }
+                                        },
+                  "/admin/menu/publish":  {
+                                              "post":  {
+                                                           "summary":  "Publish menu",
+                                                           "security":  [
+                                                                            {
+                                                                                "bearerAuth":  [
+
+                                                                                               ]
+                                                                            }
+                                                                        ],
+                                                           "responses":  {
+                                                                             "200":  {
+                                                                                         "description":  "Published"
+                                                                                     }
+                                                                         }
+                                                       }
+                                          },
+                  "/pos/start":  {
+                                     "post":  {
+                                                  "summary":  "Start a reservation order",
+                                                  "security":  [
+                                                                   {
+                                                                       "bearerAuth":  [
+
+                                                                                      ]
+                                                                   }
+                                                               ],
+                                                  "responses":  {
+                                                                    "200":  {
+                                                                                "description":  "Active order"
+                                                                            }
+                                                                }
+                                              }
+                                 },
+                  "/payments/cash":  {
+                                         "post":  {
+                                                      "summary":  "Record cash payment",
+                                                      "security":  [
+                                                                       {
+                                                                           "bearerAuth":  [
+
+                                                                                          ]
+                                                                       }
+                                                                   ],
+                                                      "responses":  {
+                                                                        "200":  {
+                                                                                    "description":  "Paid order with change"
+                                                                                }
+                                                                    }
+                                                  }
+                                     },
+                  "/codes/lookup":  {
+                                        "get":  {
+                                                    "summary":  "Lookup reservation code",
+                                                    "security":  [
+                                                                     {
+                                                                         "bearerAuth":  [
+
+                                                                                        ]
+                                                                     }
+                                                                 ],
+                                                    "responses":  {
+                                                                      "200":  {
+                                                                                  "description":  "Reservation"
+                                                                              }
+                                                                  }
+                                                }
+                                    },
+                  "/songs/search":  {
+                                        "get":  {
+                                                    "summary":  "Search Deezer",
+                                                    "parameters":  [
+                                                                       {
+                                                                           "name":  "q",
+                                                                           "in":  "query",
+                                                                           "required":  true,
+                                                                           "schema":  {
+                                                                                          "type":  "string"
+                                                                                      }
+                                                                       }
+                                                                   ],
+                                                    "responses":  {
+                                                                      "200":  {
+                                                                                  "description":  "Tracks"
+                                                                              }
+                                                                  }
+                                                }
+                                    }
+              },
+    "components":  {
+                       "securitySchemes":  {
+                                               "bearerAuth":  {
+                                                                  "type":  "http",
+                                                                  "scheme":  "bearer"
+                                                              }
+                                           }
+                   }
+}

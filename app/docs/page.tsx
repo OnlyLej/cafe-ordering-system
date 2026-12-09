@@ -1,0 +1,2 @@
+import fs from "node:fs"; import path from "node:path";
+export default function Docs(){const file=path.join(process.cwd(),"docs","guide-customer.md"); const text=fs.existsSync(file)?fs.readFileSync(file,"utf8"):"Documentation is included in the repository /docs folder."; return <main className="prose mx-auto max-w-4xl px-4 py-12"><h1>Help center</h1><pre className="whitespace-pre-wrap">{text}</pre></main>}

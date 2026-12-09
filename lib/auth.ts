@@ -1,0 +1,4 @@
+import { getAuth } from "firebase-admin/auth";
+import { error } from "./api";
+export async function requireUser(request: Request, roles?: string[]) { const header = request.headers.get("authorization"); if (!header?.startsWith("Bearer ")) throw error("UNAUTHORIZED", "Sign in required", 401); try { const token = await getAuth().verifyIdToken(header.slice(7)); const role = String(token.role ?? "customer"); if (roles && !roles.includes(role)) throw error("FORBIDDEN", "Insufficient role", 403); return { ...token, role }; } catch (e) { if (e instanceof Response) throw e; throw error("UNAUTHORIZED", "Invalid Firebase token", 401); } }
+export async function optionalUser(request: Request) { const header = request.headers.get("authorization"); if (!header?.startsWith("Bearer ")) return null; try { return await getAuth().verifyIdToken(header.slice(7)); } catch { return null; } }

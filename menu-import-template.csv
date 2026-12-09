@@ -1,0 +1,2 @@
+categoryId,name,description,price,imageUrl,tags,allergens,prepTime,available,visible,featured,order,optionGroupIds,stock
+coffee,Cafe Latte,Espresso with steamed milk,160,,bestseller,milk,5,true,true,true,0,,
