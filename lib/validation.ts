@@ -1,5 +1,14 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 export const categorySchema = z.object({ name: z.string().min(1).max(80), order: z.number().int().default(0), visible: z.boolean().default(true), icon: z.string().max(20).optional(), coverImage: z.string().url().optional(), schedule: z.object({ start: z.string(), end: z.string() }).optional() });
 export const itemSchema = z.object({ categoryId: z.string().min(1), name: z.string().min(1).max(120), description: z.string().max(1000).default(""), price: z.number().nonnegative(), imageUrl: z.string().url().optional(), tags: z.array(z.string()).default([]), allergens: z.array(z.string()).default([]), prepTime: z.number().int().nonnegative().default(5), available: z.boolean().default(true), visible: z.boolean().default(true), featured: z.boolean().default(false), order: z.number().int().default(0), optionGroupIds: z.array(z.string()).default([]), stock: z.number().int().nonnegative().optional() });
 export const orderSchema = z.object({ source: z.enum(["reservation", "walkin"]), reservationId: z.string().optional(), uid: z.string().optional(), items: z.array(z.object({ name: z.string(), price: z.number().nonnegative(), quantity: z.number().int().positive(), options: z.array(z.string()).optional() })).min(1) });
-export const reservationSchema = z.object({ date: z.string(), time: z.string(), partySize: z.coerce.number().int().min(1).max(20), name: z.string().min(2).max(80), phone: z.string().min(7).max(30), notes: z.string().max(500).optional(), preOrderItems: z.array(z.unknown()).optional() });
+
+/** A pre-order line: which item, how many, and the chosen option labels. */
+export const preOrderLineSchema = z.object({ itemId: z.string().min(1), quantity: z.number().int().min(1).max(50), options: z.array(z.string()).default([]) });
+export const reservationSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/), partySize: z.coerce.number().int().min(1).max(20), name: z.string().min(2).max(80), phone: z.string().min(7).max(30), notes: z.string().max(500).optional(), preOrderItems: z.array(preOrderLineSchema).optional() });
+
+/** One track request. Auto-queue is the default; a track waits for staff only when moderation is manual. */
+export const songRequestSchema = z.object({ orderId: z.string().min(1), trackId: z.string().min(1), title: z.string().min(1).max(200), artist: z.string().max(200).optional(), albumArt: z.string().url().optional(), durationMs: z.number().int().nonnegative().optional(), provider: z.enum(["deezer", "spotify", "youtube"]).default("deezer"), previewUrl: z.string().url().optional(), explicit: z.boolean().optional() });
+
+/** Room playback settings. `moderationMode` defaults to "auto" so a request joins the queue immediately. */
+export const songSettingsSchema = z.object({ provider: z.enum(["deezer", "spotify", "youtube"]).default("deezer"), playbackMode: z.enum(["MANUAL", "AUTO"]).default("AUTO"), moderationMode: z.enum(["auto", "manual"]).default("auto"), limits: z.object({ maxRequestsPerOrder: z.number().int().min(1).max(20).default(5), maxSongLengthMs: z.number().int().nonnegative().default(420000) }).default({ maxRequestsPerOrder: 5, maxSongLengthMs: 420000 }), blocklist: z.array(z.string()).default([]) });

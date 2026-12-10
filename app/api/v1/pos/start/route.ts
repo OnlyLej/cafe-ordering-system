@@ -16,9 +16,10 @@ export async function POST(request: Request) {
       if (!reservationSnap.exists) throw new Error("NOT_FOUND");
       const reservation = reservationSnap.data()!;
       if (!["pending", "confirmed", "arrived"].includes(String(reservation.status))) throw new Error("INVALID_STATUS");
-      const existingQuery = adminDb.collection("orders").where("reservationId", "==", body.reservationId).where("status", "in", ["active", "preparing", "ready", "served"]);
+      const existingQuery = adminDb.collection("orders").where("reservationId", "==", body.reservationId);
       const existing = await tx.get(existingQuery);
-      if (!existing.empty) return { id: existing.docs[0].id, ...existing.docs[0].data() };
+      const activeOrder = existing.docs.find(document => ["active", "preparing", "ready", "served"].includes(String(document.data()?.status)));
+      if (activeOrder) return { id: activeOrder.id, ...activeOrder.data() };
       const input = Array.isArray(reservation.preOrderItems) ? reservation.preOrderItems as CartLine[] : [];
       const items = [] as { itemId: string; name: string; price: number; quantity: number; options: string[] }[];
       for (const line of input) {
@@ -30,10 +31,7 @@ export async function POST(request: Request) {
         items.push({ itemId: line.itemId, name: String(menu.name), price: Number(menu.price), quantity: Math.max(1, Number(line.quantity ?? 1)), options: Array.isArray(line.options) ? line.options : [] });
       }
       const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-      const settingsSnap = await tx.get(adminDb.collection("settings").doc("general"));
-      const taxRate = Number(settingsSnap.data()?.taxRate ?? 0.12);
-      const tax = Math.round(subtotal * taxRate * 100) / 100;
-      const totals = { subtotal, tax, total: subtotal + tax };
+      const totals = { subtotal, tax: 0, total: subtotal };
       const orderRef = adminDb.collection("orders").doc();
       tx.update(reservationRef, { status: "arrived", codeUsedAt: now(), arrivedAt: now() });
       tx.set(orderRef, { reservationId: body.reservationId, uid: reservation.uid ?? null, source: "reservation", status: "active", paymentStatus: "unpaid", items, totals, startedBy: staff.uid, createdAt: now() });

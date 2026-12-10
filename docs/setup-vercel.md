@@ -10,9 +10,9 @@ A Git repository, Vercel account, Firebase project, and production domain if des
 1. Push this repository to GitHub/GitLab/Bitbucket.
 2. In Vercel, select **Add New → Project**, import the repository, and keep Framework Preset **Next.js**.
 3. Set Node.js version to 20 or newer under **Settings → General**.
-4. Add the six `NEXT_PUBLIC_FIREBASE_*` variables for **Preview** and **Production**.
+4. Add the five `NEXT_PUBLIC_FIREBASE_*` variables for **Preview** and **Production**.
 5. Add server-only `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` for **Preview** and **Production**. Never prefix these with `NEXT_PUBLIC_`.
-6. Set `NEXT_PUBLIC_APP_URL` to the exact environment URL. Preview can use the Vercel preview URL; production uses the final HTTPS domain.
+6. Set `NEXT_PUBLIC_APP_URL` to the exact environment URL and add `NEXT_PUBLIC_TURNSTILE_SITE_KEY` plus server-only `TURNSTILE_SECRET_KEY`. Preview can use the Vercel preview URL; production uses the final HTTPS domain.
 7. Add optional Upstash and music variables only when those integrations are configured.
 8. Deploy. Test `/api/v1/health`, `/api/v1/menu`, `/api/v1/docs`, Google sign-in, guest reservation, staff code lookup, and cash payment in that order.
 9. In Firebase Auth, add the final Vercel and custom-domain hostnames to Authorized domains.

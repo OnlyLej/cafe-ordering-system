@@ -1,4 +1,4 @@
-﻿# Configuration
+# Configuration
 
 ## Purpose
 Exact environment variables and admin settings for the cash-only cafe system.
@@ -10,7 +10,6 @@ Create `.env.local` from `.env.example` locally, or add variables in Vercel → 
 - `NEXT_PUBLIC_FIREBASE_API_KEY`: Firebase Console → Project settings → Your apps → Web app config → `apiKey`.
 - `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`: same config → `authDomain`.
 - `NEXT_PUBLIC_FIREBASE_PROJECT_ID`: same config → `projectId`.
-- `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`: same config → `storageBucket`.
 - `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`: same config → `messagingSenderId`.
 - `NEXT_PUBLIC_FIREBASE_APP_ID`: same config → `appId`.
 - `FIREBASE_PROJECT_ID`: Firebase project ID; server-only.
@@ -20,6 +19,8 @@ Create `.env.local` from `.env.example` locally, or add variables in Vercel → 
 - `YOUTUBE_API_KEY`: optional Google Cloud key with YouTube Data API v3 enabled.
 - `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`: optional Spotify Developer app credentials.
 - `NEXT_PUBLIC_APP_URL`: `http://localhost:3000` locally, or the exact production HTTPS origin.
+- NEXT_PUBLIC_TURNSTILE_SITE_KEY: Cloudflare Turnstile site key; safe for browser use.
+- TURNSTILE_SECRET_KEY: Cloudflare Turnstile secret key; server-only.
 
 ## Cash-only rule
 There is no card processor or online payment gateway. Staff records cash through `POST /api/v1/payments/cash`; the server checks tendered amount, calculates change, marks the order paid, and awards loyalty points once.
@@ -42,4 +43,4 @@ Create `rewards/{id}` with `name`, `points`, and `active`.
 Environment configuration is deploy-specific; menu, hours, tax, loyalty threshold, and music behavior are data-driven.
 
 ## Troubleshooting
-If Admin SDK initialization fails, check that the private key contains `\n` and has not been wrapped in extra quotes. If browser Firebase fails, verify every `NEXT_PUBLIC_*` variable existed before the build.
+If Admin SDK initialization fails, check that `FIREBASE_PRIVATE_KEY` holds the full PEM (begin/end lines included). `lib/firebase-admin.ts` normalizes the value defensively: surrounding whitespace and matching wrapping quotes are stripped, literal `\n`/`\r\n` escapes become real newlines, and the result is trimmed. If browser Firebase fails, verify every `NEXT_PUBLIC_*` variable existed before the build.
