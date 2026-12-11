@@ -1,303 +1,235 @@
-﻿"use client";
+// app/reserve/page.tsx
+"use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import Turnstile from "@/components/turnstile";
-import AuthButton from "@/components/auth-button";
-import { auth } from "@/lib/firebase";
-import type { MenuItem } from "@/lib/types";
+import { Confetti, PageHeader, CountUp } from "@/components/ui";
+import { useAuth, useToast } from "@/components/providers";
+import { niceTime, peso } from "@/lib/format";
+import { manilaMinutesNow, todayManila, toMinutes } from "@/lib/time";
+import type { MenuCategory, MenuItem } from "@/lib/types";
+import { Icon } from "@/components/icon";
 
-type FormValues = { date: string; time: string; name: string; phone: string; partySize: string; notes: string };
-type Field = keyof FormValues;
-type Success = { code: string; guestToken: string };
-type Category = { id: string; name: string };
+type Form = { date: string; time: string; name: string; phone: string; partySize: number; notes: string };
+type Errors = Partial<Record<keyof Form | "captcha", string>>;
+const LEAD = 30;
+const SLOTS = Array.from({ length: 26 }, (_, i) => `${String(7 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+const GROUPS: [string, string[]][] = [["Morning", SLOTS.filter(s => s < "12:00")], ["Afternoon", SLOTS.filter(s => s >= "12:00" && s < "17:00")], ["Evening", SLOTS.filter(s => s >= "17:00")]];
 
-const initialForm: FormValues = { date: "", time: "", name: "", phone: "", partySize: "2", notes: "" };
-
-/** The earliest a table can be booked: 30 minutes out, so the kitchen can prep. */
-const LEAD_MINUTES = 30;
-
-function todayISO() {
-  const now = new Date();
-  const offsetMs = now.getTimezoneOffset() * 60_000;
-  return new Date(now.getTime() - offsetMs).toISOString().slice(0, 10);
-}
-
-function toMinutes(time: string) {
-  const [hours, minutes] = time.split(":").map(Number);
-  return hours * 60 + (Number.isFinite(minutes) ? minutes : 0);
-}
-
-/** The soonest bookable moment, used to grey out earlier times. */
-function earliestSlot() {
-  const slot = new Date(Date.now() + LEAD_MINUTES * 60_000);
-  const rounded = new Date(slot.getTime() - (slot.getMinutes() % 30) * 60_000 - slot.getSeconds() * 1000 - slot.getMilliseconds());
-  return rounded;
-}
-
-/** Half-hour slots from opening to close; today's earlier ones are disabled. */
-const SLOTS = Array.from({ length: 26 }, (_, index) => `${String(7 + Math.floor(index / 2)).padStart(2, "0")}:${index % 2 === 0 ? "00" : "30"}`);
-
-function validate(form: FormValues) {
-  const errors: Partial<Record<Field, string>> = {};
-  const today = todayISO();
-  if (!form.date) errors.date = "Choose a date";
-  else if (form.date < today) errors.date = "Past dates cannot be reserved";
-  else if (form.date === today) {
-    const slot = toMinutes(form.time);
-    const now = new Date();
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-    if (!form.time || slot <= nowMinutes + LEAD_MINUTES) errors.time = "Pick a time at least 30 minutes from now";
-  }
-  if (!form.time && !errors.time) errors.time = "Choose a time";
-  if (form.name.trim().length < 2) errors.name = "Enter your name";
-  if (form.phone.trim().length < 7) errors.phone = "Enter a valid phone number";
-  const partySize = Number(form.partySize);
-  if (!Number.isInteger(partySize) || partySize < 1 || partySize > 20) errors.partySize = "Enter 1 to 20 guests";
-  return errors;
+function nextDays(n: number) {
+  const base = new Date(`${todayManila()}T00:00:00Z`);
+  return Array.from({ length: n }, (_, i) => { const d = new Date(base.getTime() + i * 86_400_000); return { iso: d.toISOString().slice(0, 10), dow: d.toLocaleDateString("en-PH", { weekday: "short", timeZone: "UTC" }), day: d.getUTCDate(), mon: d.toLocaleDateString("en-PH", { month: "short", timeZone: "UTC" }) }; });
 }
 
 export default function ReservePage() {
+  const { user, signIn } = useAuth();
+  const toast = useToast();
   const [items, setItems] = useState<MenuItem[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [form, setForm] = useState(initialForm);
-  const [errors, setErrors] = useState<Partial<Record<Field | "captcha", string>>>({});
+  const [categories, setCategories] = useState<MenuCategory[]>([]);
+  const [menuError, setMenuError] = useState("");
+  const [form, setForm] = useState<Form>({ date: "", time: "", name: "", phone: "", partySize: 2, notes: "" });
+  const [errors, setErrors] = useState<Errors>({});
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [captchaToken, setCaptchaToken] = useState("");
+  const [captcha, setCaptcha] = useState("");
   const [captchaKey, setCaptchaKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState<Success>();
-  const [notice, setNotice] = useState("");
-  const [menuError, setMenuError] = useState("");
-  /** A submitted form refuses further submits, so a double click cannot double-book. */
-  const lockedRef = useRef(false);
+  const [success, setSuccess] = useState<{ code: string; date: string; time: string } | null>(null);
+  const [fire, setFire] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const locked = useRef(false);
+  const days = useMemo(() => nextDays(14), []);
 
   useEffect(() => {
-    fetch("/api/v1/menu").then(async response => {
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error?.message ?? "Menu unavailable");
-      setCategories(result.data?.categories ?? []);
-      setItems((result.data?.items ?? []).filter((item: MenuItem) => item.available && item.visible));
+    fetch("/api/v1/menu", { cache: "no-store" }).then(async r => {
+      const b = await r.json(); if (!r.ok) throw new Error();
+      setCategories(b.data.categories ?? []); setItems((b.data.items ?? []).filter((i: MenuItem) => i.available));
     }).catch(() => setMenuError("Menu is unavailable, but you can still reserve a table."));
   }, []);
 
-  const grouped = useMemo(() => categories.map(category => ({
-    ...category,
-    items: items.filter(item => item.categoryId === category.id),
-  })).filter(group => group.items.length), [categories, items]);
+  // Prefill the name for signed-in guests (never overwrites what they typed).
+  useEffect(() => { if (user?.displayName) setForm(f => f.name ? f : { ...f, name: user.displayName! }); }, [user]);
 
-  const cartTotals = useMemo(() => {
-    const lines = Object.entries(cart).flatMap(([itemId, quantity]) => {
-      const item = items.find(menu => menu.id === itemId);
-      return item ? [{ item, quantity, line: item.price * quantity }] : [];
-    });
-    const subtotal = lines.reduce((sum, line) => sum + line.line, 0);
-    return { subtotal, total: subtotal, count: lines.reduce((sum, line) => sum + line.quantity, 0) };
-  }, [cart, items]);
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => { setForm(f => ({ ...f, [k]: v })); setErrors(e => ({ ...e, [k]: undefined })); };
+  const slotOff = useCallback((slot: string) => form.date === todayManila() && toMinutes(slot) <= manilaMinutesNow() + LEAD, [form.date]);
 
-  const slotDisabled = useCallback((slot: string) => {
-    if (form.date !== todayISO()) return false;
-    const earliest = earliestSlot();
-    return toMinutes(slot) <= earliest.getHours() * 60 + earliest.getMinutes();
-  }, [form.date]);
+  // If the chosen time becomes unavailable (switching to today), clear it.
+  useEffect(() => { if (form.time && slotOff(form.time)) setForm(f => ({ ...f, time: "" })); }, [form.time, slotOff]);
 
-  function update(field: Field, value: string) {
-    setForm(current => ({ ...current, [field]: value }));
-    setErrors(current => ({ ...current, [field]: undefined }));
+  const grouped = useMemo(() => categories.map(c => ({ ...c, items: items.filter(i => i.categoryId === c.id) })).filter(g => g.items.length), [categories, items]);
+  const lines = useMemo(() => Object.entries(cart).flatMap(([id, q]) => { const item = items.find(m => m.id === id); return item ? [{ item, q }] : []; }), [cart, items]);
+  const total = lines.reduce((s, l) => s + l.item.price * l.q, 0);
+  const count = lines.reduce((s, l) => s + l.q, 0);
+
+  const bump = (id: string, d: number) => setCart(c => { const n = { ...c, [id]: Math.max(0, Math.min(50, (c[id] ?? 0) + d)) }; if (!n[id]) delete n[id]; return n; });
+
+  function validate(): Errors {
+    const e: Errors = {};
+    if (!form.date) e.date = "Choose a date";
+    if (!form.time) e.time = "Choose a time";
+    if (form.name.trim().length < 2) e.name = "Enter your name";
+    if (form.phone.replace(/\D/g, "").length < 7) e.phone = "Enter a valid phone number";
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !captcha) e.captcha = "Please complete the captcha";
+    return e;
   }
 
-  function validateField(field: Field) {
-    setErrors(current => ({ ...current, [field]: validate(form)[field] }));
-  }
-
-  function changeQuantity(id: string, delta: number) {
-    setCart(current => {
-      const next = { ...current, [id]: Math.max(0, (current[id] ?? 0) + delta) };
-      if (!next[id]) delete next[id];
-      return next;
-    });
-  }
-
-  const resetCaptcha = useCallback(() => {
-    setCaptchaToken("");
-    setCaptchaKey(current => current + 1);
-  }, []);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting || lockedRef.current) return;
-    const nextErrors: Partial<Record<Field | "captcha", string>> = validate(form);
-    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !captchaToken) nextErrors.captcha = "Complete the captcha";
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
-      resetCaptcha();
-      setNotice("Fix the highlighted fields, then try again.");
-      return;
-    }
+  async function submit(ev: FormEvent) {
+    ev.preventDefault();
+    if (submitting || locked.current) return;
+    const e = validate(); setErrors(e);
+    if (Object.keys(e).length) { toast("Please fix the highlighted fields", "err"); document.querySelector("[aria-invalid='true']")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     setSubmitting(true);
-    setNotice("");
     try {
-      const preOrderItems = Object.entries(cart).map(([itemId, quantity]) => ({ itemId, quantity, options: [] as string[] }));
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      const bearer = await auth.currentUser?.getIdToken();
-      if (bearer) headers.Authorization = `Bearer ${bearer}`;
-      const response = await fetch("/api/v1/reservations", { method: "POST", headers, body: JSON.stringify({ ...form, partySize: Number(form.partySize), preOrderItems, turnstileToken: captchaToken }) });
-      const result = await response.json();
-      if (response.ok) {
-        lockedRef.current = true;
-        setSuccess({ code: result.data?.code ?? "", guestToken: result.data?.guestToken ?? "" });
-        setCart({});
-        resetCaptcha();
-      } else {
-        setNotice(result.error?.message ?? "Could not reserve this table");
-        resetCaptcha();
-      }
-    } catch {
-      setNotice("Could not reserve this table");
-      resetCaptcha();
-    } finally {
-      setSubmitting(false);
-    }
+      const token = await user?.getIdToken(); if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch("/api/v1/reservations", { method: "POST", headers, body: JSON.stringify({ ...form, notes: form.notes || undefined, preOrderItems: lines.map(l => ({ itemId: l.item.id, quantity: l.q, options: [] })), turnstileToken: captcha }) });
+      const body = await res.json();
+      if (!res.ok) { toast(body.error?.message ?? "Could not reserve this table", "err"); setCaptcha(""); setCaptchaKey(k => k + 1); return; }
+      locked.current = true;
+      setSuccess({ code: body.data.code, date: form.date, time: form.time });
+      setFire(f => f + 1);
+    } catch { toast("Network problem. Please try again.", "err"); }
+    finally { setSubmitting(false); }
   }
+
+  function again() { locked.current = false; setSuccess(null); setCart({}); setForm(f => ({ ...f, date: "", time: "", notes: "" })); setCaptcha(""); setCaptchaKey(k => k + 1); }
+  const field = (k: keyof Form) => ({ "aria-invalid": Boolean(errors[k]) || undefined, "aria-describedby": errors[k] ? `${k}-err` : undefined });
+  const Err = ({ k }: { k: keyof Errors }) => <AnimatePresence>{errors[k] && <motion.p id={`${k}-err`} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mt-1.5 text-xs font-semibold text-red-600">{errors[k]}</motion.p>}</AnimatePresence>;
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10 lg:py-14">
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-coffee-500">Table booking</p>
-          <h1 className="mt-2 text-4xl font-bold tracking-tight text-coffee-900 lg:text-5xl">Reserve and pre-order</h1>
-          <p className="mt-3 max-w-xl text-coffee-700">Pick a future time, add a table, and pay cash at the counter after staff starts your order.</p>
-        </div>
-        <AuthButton />
-      </div>
+    <main className="mx-auto max-w-7xl px-5 py-10 lg:py-14">
+      <Confetti fire={fire} />
+      <PageHeader eyebrow="Table booking" title={<>Reserve & <span className="text-grad">pre-order</span></>}>Pick a time, add what you'd like, and pay cash at the counter. Your order starts when you give us your code.</PageHeader>
+
+      {!user && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-coffee-900 px-5 py-4 text-sm text-coffee-100"><span className="flex items-center gap-2"><Icon name="star" className="h-4 w-4 shrink-0 text-ember-400" />Sign in before booking to earn loyalty points on this order and see it in your account.</span><button type="button" className="btn-ember btn-sm" onClick={() => void signIn()}>Sign in</button></motion.div>}
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <form onSubmit={submit} className="grid gap-6" noValidate>
-          <section className="rounded-2xl border border-coffee-100 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-bold text-coffee-900">Reservation details</h2>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-semibold text-coffee-900">
-                Date
-                <input required name="date" type="date" min={todayISO()} value={form.date} onChange={event => update("date", event.target.value)} onBlur={() => validateField("date")} aria-invalid={Boolean(errors.date)} className={`mt-1 h-12 w-full rounded-xl border bg-coffee-50 px-3 text-sm ${errors.date ? "border-red-400" : "border-coffee-100"}`} />
-                {errors.date && <span className="mt-1 block text-xs font-normal text-red-700">{errors.date}</span>}
-              </label>
-              <label className="block text-sm font-semibold text-coffee-900">
-                Party size
-                <select required name="partySize" value={form.partySize} onChange={event => update("partySize", event.target.value)} onBlur={() => validateField("partySize")} className="mt-1 h-12 w-full rounded-xl border border-coffee-100 bg-coffee-50 px-3 text-sm">
-                  {Array.from({ length: 20 }, (_, index) => index + 1).map(size => <option key={size} value={size}>{size} {size === 1 ? "guest" : "guests"}</option>)}
-                </select>
-                {errors.partySize && <span className="mt-1 block text-xs font-normal text-red-700">{errors.partySize}</span>}
-              </label>
+        <form onSubmit={submit} noValidate className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
+          <section className="card p-6">
+            <h2 className="flex items-center gap-3 font-display text-xl font-bold"><span className="grid h-8 w-8 place-items-center rounded-full bg-coffee-900 text-sm text-white">1</span>When are you coming?</h2>
+            <div className="no-scrollbar -mx-2 mt-5 flex gap-2 overflow-x-auto px-2 pb-2" role="group" aria-label="Date">
+              {days.map((d, i) => (
+                <button key={d.iso} type="button" aria-pressed={form.date === d.iso} onClick={() => set("date", d.iso)} className="relative flex w-[66px] shrink-0 flex-col items-center rounded-2xl border border-coffee-100 bg-coffee-50/60 py-3 transition hover:border-coffee-300 active:scale-95">
+                  {form.date === d.iso && <motion.span layoutId="date-pill" className="absolute inset-0 rounded-2xl bg-coffee-900 shadow-lift" transition={{ type: "spring", stiffness: 420, damping: 32 }} />}
+                  <span className={`relative text-[10px] font-bold uppercase tracking-wider ${form.date === d.iso ? "text-orange-200" : "text-coffee-500"}`}>{i === 0 ? "Today" : d.dow}</span>
+                  <span className={`relative font-display text-2xl font-bold ${form.date === d.iso ? "text-white" : ""}`}>{d.day}</span>
+                  <span className={`relative text-[10px] font-semibold ${form.date === d.iso ? "text-coffee-200" : "text-coffee-500"}`}>{d.mon}</span>
+                </button>
+              ))}
             </div>
+            <Err k="date" />
 
-            <fieldset className="mt-5">
-              <legend className="text-sm font-semibold text-coffee-900">Time</legend>
-              <p className="mt-1 text-xs text-coffee-500">{form.date === todayISO() ? "Only slots at least 30 minutes from now are bookable." : "All slots are open for this date."}</p>
-              <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
-                {SLOTS.map(slot => {
-                  const disabled = slotDisabled(slot);
-                  return (
-                    <button key={slot} type="button" disabled={disabled} aria-pressed={form.time === slot} onClick={() => update("time", slot)} className={`press hit h-12 rounded-xl border text-sm font-semibold tabular-nums disabled:cursor-not-allowed disabled:opacity-30 ${form.time === slot ? "border-coffee-900 bg-coffee-900 text-white" : "border-coffee-100 bg-white text-coffee-800"}`}>
-                      {slot}
-                    </button>
-                  );
-                })}
-              </div>
-              {errors.time && <p className="mt-2 text-xs font-normal text-red-700">{errors.time}</p>}
-            </fieldset>
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-semibold text-coffee-900">
-                Name
-                <input required name="name" value={form.name} onChange={event => update("name", event.target.value)} onBlur={() => validateField("name")} aria-invalid={Boolean(errors.name)} className={`mt-1 h-12 w-full rounded-xl border bg-coffee-50 px-3 text-sm ${errors.name ? "border-red-400" : "border-coffee-100"}`} />
-                {errors.name && <span className="mt-1 block text-xs font-normal text-red-700">{errors.name}</span>}
-              </label>
-              <label className="block text-sm font-semibold text-coffee-900">
-                Phone
-                <input required name="phone" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={event => update("phone", event.target.value)} onBlur={() => validateField("phone")} aria-invalid={Boolean(errors.phone)} className={`mt-1 h-12 w-full rounded-xl border bg-coffee-50 px-3 text-sm ${errors.phone ? "border-red-400" : "border-coffee-100"}`} />
-                {errors.phone && <span className="mt-1 block text-xs font-normal text-red-700">{errors.phone}</span>}
-              </label>
-            </div>
-            <label className="mt-4 block text-sm font-semibold text-coffee-900">
-              Notes
-              <textarea name="notes" value={form.notes} onChange={event => update("notes", event.target.value)} placeholder="Window seat, birthday, allergies…" className="mt-1 min-h-12 w-full rounded-xl border border-coffee-100 bg-coffee-50 px-3 py-3 text-sm" />
-            </label>
-          </section>
-
-          <section className="rounded-2xl border border-coffee-100 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-coffee-900">Pre-order menu</h2>
-              <span className="text-sm text-coffee-700">{cartTotals.count ? `${cartTotals.count} items` : "Optional"}</span>
-            </div>
-            {menuError && <p className="mt-3 rounded-xl bg-orange-100 px-3 py-2 text-sm text-coffee-900">{menuError}</p>}
-            <div className="mt-4 grid gap-4">
-              {grouped.map(group => (
-                <div key={group.id} className="rounded-2xl bg-coffee-50/70 p-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-coffee-500">{group.name}</h3>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {group.items.map(item => (
-                      <article key={item.id} className="flex min-h-[88px] flex-col justify-between rounded-xl border border-coffee-100 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md">
-                        <div>
-                          <div className="flex items-start justify-between gap-3">
-                            <h4 className="font-semibold text-coffee-900">{item.name}</h4>
-                            <span className="shrink-0 font-semibold tabular-nums text-coffee-900">{`₱${item.price.toFixed(2)}`}</span>
-                          </div>
-                          {item.description && <p className="mt-1 text-sm text-coffee-700 line-clamp-2">{item.description}</p>}
-                        </div>
-                        <div className="mt-3 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2">
-                            <button type="button" onClick={() => changeQuantity(item.id, -1)} disabled={!cart[item.id]} aria-label={`Remove one ${item.name}`} className="press hit grid h-10 w-10 place-items-center rounded-full border border-coffee-100 text-lg font-bold disabled:opacity-35">&#8722;</button>
-                            <span className="w-6 text-center text-sm font-semibold tabular-nums">{cart[item.id] ?? 0}</span>
-                            <button type="button" onClick={() => changeQuantity(item.id, 1)} aria-label={`Add one ${item.name}`} className="press hit grid h-10 w-10 place-items-center rounded-full bg-coffee-700 text-lg font-bold text-white transition hover:bg-coffee-500">+</button>
-                          </div>
-                          {cart[item.id] ? <button type="button" onClick={() => setCart(current => { const next = { ...current }; delete next[item.id]; return next; })} className="text-xs font-semibold text-coffee-500">Remove</button> : <span className="text-xs text-coffee-500">Add</span>}
-                        </div>
-                      </article>
-                    ))}
+            <div className="mt-5">
+              <p className="text-sm font-bold">Time <span className="font-normal text-coffee-500">(30 minutes ahead or more)</span></p>
+              {!form.date ? <p className="mt-2 rounded-2xl bg-coffee-50 px-4 py-3 text-sm text-coffee-600">Pick a date first to see available times.</p> : GROUPS.map(([label, slots]) => (
+                <div key={label} className="mt-3"><p className="text-[11px] font-bold uppercase tracking-[0.2em] text-coffee-400">{label}</p>
+                  <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                    {slots.map(s => { const off = slotOff(s); const on = form.time === s; return (
+                      <button key={s} type="button" disabled={off} aria-pressed={on} onClick={() => set("time", s)} className={`relative h-11 rounded-xl border text-sm font-bold tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-30 ${on ? "border-coffee-900 bg-coffee-900 text-white shadow-soft" : "border-coffee-100 bg-white hover:border-ember-500"}`}>{niceTime(s)}</button>
+                    ); })}
                   </div>
                 </div>
               ))}
-              {!items.length && !menuError && <p className="rounded-xl bg-coffee-50 p-4 text-sm text-coffee-700">No pre-order items are available right now.</p>}
+              <Err k="time" />
+            </div>
+
+            <div className="mt-6 flex items-center justify-between rounded-2xl bg-coffee-50 p-4">
+              <div><p className="text-sm font-bold">Party size</p><p className="text-xs text-coffee-500">Up to 20 guests</p></div>
+              <div className="flex items-center gap-3">
+                <button type="button" aria-label="Fewer guests" onClick={() => set("partySize", Math.max(1, form.partySize - 1))} className="grid h-11 w-11 place-items-center rounded-full border border-coffee-200 bg-white text-xl font-bold transition active:scale-90 hover:border-ember-500">−</button>
+                <AnimatePresence mode="popLayout"><motion.span key={form.partySize} initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -14, opacity: 0 }} className="w-8 text-center font-display text-2xl font-bold tabular-nums">{form.partySize}</motion.span></AnimatePresence>
+                <button type="button" aria-label="More guests" onClick={() => set("partySize", Math.min(20, form.partySize + 1))} className="grid h-11 w-11 place-items-center rounded-full bg-coffee-900 text-xl font-bold text-white transition active:scale-90 hover:bg-ember-600">+</button>
+              </div>
             </div>
           </section>
 
-          <section className="rounded-2xl border border-coffee-100 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-bold text-coffee-900">Confirm reservation</h2>
-            <div className="mt-4"><Turnstile onToken={setCaptchaToken} resetKey={captchaKey} /></div>
-            {errors.captcha && <p className="mt-2 text-xs text-red-700">{errors.captcha}</p>}
-            {notice && <p className="mt-4 rounded-xl bg-orange-100 px-4 py-3 text-sm font-semibold text-coffee-900">{notice}</p>}
-            <button type="submit" disabled={submitting} className="press mt-5 h-14 w-full rounded-2xl bg-coffee-700 text-base font-bold text-white hover:bg-coffee-500 disabled:cursor-not-allowed disabled:opacity-60">{submitting ? "Sending request…" : "Request reservation"}</button>
+          <section className="card p-6">
+            <h2 className="flex items-center gap-3 font-display text-xl font-bold"><span className="grid h-8 w-8 place-items-center rounded-full bg-coffee-900 text-sm text-white">2</span>Who's it for?</h2>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm font-bold">Name<input className="input mt-1.5" autoComplete="name" value={form.name} onChange={e => set("name", e.target.value)} placeholder="Juan dela Cruz" {...field("name")} /><Err k="name" /></label>
+              <label className="block text-sm font-bold">Phone<input className="input mt-1.5" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="0917 123 4567" {...field("phone")} /><Err k="phone" /></label>
+            </div>
+            <label className="mt-4 block text-sm font-bold">Notes <span className="font-normal text-coffee-500">(optional)</span><textarea className="input mt-1.5 !h-auto min-h-[84px] py-3" value={form.notes} maxLength={500} onChange={e => set("notes", e.target.value)} placeholder="Window seat, birthday, allergies…" /></label>
+          </section>
+
+          <section className="card p-6">
+            <div className="flex items-center justify-between"><h2 className="flex items-center gap-3 font-display text-xl font-bold"><span className="grid h-8 w-8 place-items-center rounded-full bg-coffee-900 text-sm text-white">3</span>Pre-order <span className="text-sm font-normal text-coffee-500">optional</span></h2>{count > 0 && <span className="chip bg-ember-500 text-white animate-pop">{count} item{count > 1 ? "s" : ""}</span>}</div>
+            {menuError && <p className="mt-3 rounded-xl bg-orange-100 px-3 py-2 text-sm">{menuError}</p>}
+            {!menuError && !items.length && <div className="mt-4 grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map(i => <div key={i} className="skeleton h-24" />)}</div>}
+            <div className="mt-4 grid gap-5">
+              {grouped.map(g => (
+                <div key={g.id}><p className="text-[11px] font-bold uppercase tracking-[0.2em] text-ember-600">{g.name}</p>
+                  <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                    {g.items.map(item => { const q = cart[item.id] ?? 0; return (
+                      <motion.div layout key={item.id} className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${q ? "border-ember-500 bg-orange-50/60" : "border-coffee-100 bg-white"}`}>
+                        <div><div className="flex justify-between gap-3"><h3 className="font-sans text-base font-bold">{item.name}</h3><span className="font-bold tabular-nums">{peso(item.price)}</span></div>{item.description && <p className="mt-1 line-clamp-2 text-xs text-coffee-600">{item.description}</p>}</div>
+                        <div className="mt-3 flex items-center justify-end">
+                          <AnimatePresence mode="wait" initial={false}>
+                            {q === 0 ? <motion.button key="add" type="button" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} onClick={() => bump(item.id, 1)} className="btn-primary btn-sm">+ Add</motion.button>
+                              : <motion.div key="qty" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} className="flex items-center gap-2">
+                                <button type="button" aria-label={`Remove one ${item.name}`} onClick={() => bump(item.id, -1)} className="grid h-9 w-9 place-items-center rounded-full border border-coffee-200 bg-white font-bold active:scale-90">−</button>
+                                <span className="w-6 text-center font-bold tabular-nums">{q}</span>
+                                <button type="button" aria-label={`Add one ${item.name}`} onClick={() => bump(item.id, 1)} className="grid h-9 w-9 place-items-center rounded-full bg-coffee-900 font-bold text-white active:scale-90">+</button>
+                              </motion.div>}
+                          </AnimatePresence>
+                        </div>
+                      </motion.div>
+                    ); })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="card p-6">
+            <Turnstile onToken={setCaptcha} resetKey={captchaKey} />
+            <Err k="captcha" />
+            <button type="submit" disabled={submitting} className="btn-ember mt-2 w-full !py-4 text-base">{submitting ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Reserving…</> : "Confirm reservation"}</button>
+            <p className="mt-3 text-center text-xs text-coffee-500">Free to book. Cash only, paid at the counter.</p>
           </section>
         </form>
 
-        <aside className="lg:sticky lg:top-24 h-fit rounded-3xl border border-coffee-100 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-bold text-coffee-900">Order summary</h2>
-          <div className="mt-4 space-y-3">
-            {Object.entries(cart).length === 0 && <p className="text-sm text-coffee-700">No pre-order items yet. Add favorites on the left.</p>}
-            {Object.entries(cart).map(([id, quantity]) => {
-              const item = items.find(menu => menu.id === id);
-              return item ? (
-                <div key={id} className="flex justify-between gap-3 text-sm">
-                  <span className="text-coffee-900">{quantity} &times; {item.name}</span>
-                  <span className="tabular-nums text-coffee-700">{`₱${(item.price * quantity).toFixed(2)}`}</span>
-                </div>
-              ) : null;
-            })}
-          </div>
-          <div className="mt-6 space-y-2 border-t border-coffee-100 pt-4 text-sm">
-            <div className="flex justify-between"><span className="text-coffee-700">Subtotal</span><span className="tabular-nums">{`₱${cartTotals.subtotal.toFixed(2)}`}</span></div>
-            <div className="flex justify-between border-t border-coffee-100 pt-3 text-lg font-bold"><span>Total</span><span className="tabular-nums">{`₱${cartTotals.total.toFixed(2)}`}</span></div>
-            <p className="text-xs text-coffee-500">No tax. Cash only, paid at the counter.</p>
-          </div>
-          {success && (
-            <div className="enter mt-6 rounded-2xl bg-green-50 p-4">
-              <h3 className="text-sm font-bold text-green-800">Reservation received</h3>
-              <p className="mt-2 text-sm text-green-800">Tell the counter this code. It works for guests and staff.</p>
-              <div className="mt-3 rounded-xl bg-white p-3 text-center text-3xl font-black tracking-[0.25em] text-coffee-900">{success.code}</div>
-              <button type="button" onClick={() => navigator.clipboard?.writeText(success.code)} className="press mt-3 w-full rounded-xl border border-green-200 bg-white px-4 py-2 text-sm font-semibold text-green-800">Copy code</button>
+        <aside className="h-fit lg:sticky lg:top-28">
+          <div className="card p-6">
+            <h2 className="font-display text-xl font-bold">Your reservation</h2>
+            <dl className="mt-4 space-y-2 text-sm">
+              <div className="flex justify-between"><dt className="text-coffee-600">Date</dt><dd className="font-bold">{form.date ? days.find(d => d.iso === form.date)?.dow + ", " + days.find(d => d.iso === form.date)?.mon + " " + days.find(d => d.iso === form.date)?.day : "—"}</dd></div>
+              <div className="flex justify-between"><dt className="text-coffee-600">Time</dt><dd className="font-bold">{form.time ? niceTime(form.time) : "—"}</dd></div>
+              <div className="flex justify-between"><dt className="text-coffee-600">Guests</dt><dd className="font-bold">{form.partySize}</dd></div>
+            </dl>
+            <div className="mt-4 space-y-2 border-t border-coffee-100 pt-4">
+              {!lines.length && <p className="text-sm text-coffee-600">No pre-order yet. Add favorites from the menu.</p>}
+              <AnimatePresence initial={false}>
+                {lines.map(({ item, q }) => <motion.div key={item.id} layout initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16, height: 0 }} className="flex justify-between gap-3 text-sm"><span>{q} × {item.name}</span><span className="tabular-nums text-coffee-700">{peso(item.price * q)}</span></motion.div>)}
+              </AnimatePresence>
             </div>
-          )}
+            <div className="mt-4 flex items-baseline justify-between border-t border-coffee-100 pt-4"><span className="font-bold">Total</span><span className="font-display text-3xl font-bold tabular-nums"><CountUp key={total} value={total} prefix="₱" decimals={2} duration={0.5} /></span></div>
+            <p className="mt-1 text-xs text-coffee-500">No tax. Pay at the counter.</p>
+          </div>
         </aside>
       </div>
+
+      <AnimatePresence>
+        {success && (
+          <motion.div className="fixed inset-0 z-[66] grid place-items-center bg-coffee-950/70 p-4 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} role="dialog" aria-modal="true" aria-label="Reservation confirmed">
+            <motion.div initial={{ scale: 0.7, y: 40, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 260, damping: 20 }} className="w-full max-w-md rounded-[2rem] bg-white p-8 text-center shadow-lift">
+              <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.2, type: "spring", stiffness: 300 }} className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-green-100">
+                <svg viewBox="0 0 24 24" className="h-10 w-10 text-green-600" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><motion.path d="M5 12l5 5L20 7" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.4, duration: 0.5 }} /></svg>
+              </motion.div>
+              <h2 className="mt-5 font-display text-3xl font-bold">You're booked!</h2>
+              <p className="mt-2 text-sm text-coffee-700">Tell the counter this code when you arrive.</p>
+              <div className="mt-5 rounded-2xl bg-coffee-900 py-5 font-mono text-4xl font-black tracking-[0.3em] text-white">{success.code}</div>
+              <p className="mt-3 text-sm font-semibold">{success.date} · {niceTime(success.time)}</p>
+              <p className="mt-1 text-xs text-coffee-500">Take a screenshot or save it. {user ? "It's also in your account." : "Sign in next time to keep your codes in your account."}</p>
+              <div className="mt-6 grid gap-2">
+                <button type="button" className="btn-ember" onClick={async () => { try { await navigator.clipboard.writeText(success.code); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { toast("Could not copy. Select the code instead.", "err"); } }}>{copied ? <><Icon name="check" className="h-4 w-4" /> Copied</> : "Copy code"}</button>
+                <div className="grid grid-cols-2 gap-2"><button type="button" className="btn-ghost" onClick={again}>Book another</button><Link href={user ? "/profile" : "/menu"} className="btn-ghost">{user ? "My account" : "See menu"}</Link></div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

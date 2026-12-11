@@ -1,49 +1,82 @@
+// app/api/v1/pos/start/route.ts
 import { adminDb } from "@/lib/firebase-admin";
 import { requireUser } from "@/lib/auth";
-import { error } from "@/lib/api";
+import { error, handle, plain } from "@/lib/api";
 import { now } from "@/lib/server-utils";
+import { z } from "zod";
+import { refreshMenu } from "@/lib/menu-cache";
 
-type CartLine = { itemId?: string; quantity?: number; options?: string[] };
-/** Converts a reservation draft into one active order and snapshots current menu prices. */
-export async function POST(request: Request) {
+const body = z.object({
+  reservationId: z.string().optional(),
+  walkin: z.boolean().optional(),
+  /** Extra lines staff add at the counter. They are priced from the live menu, never from the browser. */
+  items: z.array(z.object({ itemId: z.string().min(1), quantity: z.number().int().min(1).max(50) })).max(60).default([]),
+}).refine(v => v.reservationId || v.walkin, "reservationId or walkin is required");
+
+type Line = { itemId: string; name: string; price: number; quantity: number; options: string[] };
+
+/**
+ * Starts an order from a reservation (pre-order lines + anything added at the counter) or a walk-in.
+ * Prices are snapshotted from the current menu.
+ */
+export const POST = handle(async (request: Request) => {
   const staff = await requireUser(request, ["staff", "admin"]);
-  const body = await request.json() as { reservationId?: string };
-  if (!body.reservationId) return error("INVALID_REQUEST", "reservationId is required");
-  const reservationRef = adminDb.collection("reservations").doc(body.reservationId);
+  const parsed = body.safeParse(await request.json().catch(() => ({})));
+  if (!parsed.success) return error("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Invalid request");
+  const { reservationId, items: extra } = parsed.data;
+
   try {
     const order = await adminDb.runTransaction(async tx => {
-      const reservationSnap = await tx.get(reservationRef);
-      if (!reservationSnap.exists) throw new Error("NOT_FOUND");
-      const reservation = reservationSnap.data()!;
-      if (!["pending", "confirmed", "arrived"].includes(String(reservation.status))) throw new Error("INVALID_STATUS");
-      const existingQuery = adminDb.collection("orders").where("reservationId", "==", body.reservationId);
-      const existing = await tx.get(existingQuery);
-      const activeOrder = existing.docs.find(document => ["active", "preparing", "ready", "served"].includes(String(document.data()?.status)));
-      if (activeOrder) return { id: activeOrder.id, ...activeOrder.data() };
-      const input = Array.isArray(reservation.preOrderItems) ? reservation.preOrderItems as CartLine[] : [];
-      const items = [] as { itemId: string; name: string; price: number; quantity: number; options: string[] }[];
-      for (const line of input) {
-        if (!line.itemId) throw new Error("INVALID_CART");
-        const menuSnap = await tx.get(adminDb.collection("menuItems").doc(line.itemId));
-        if (!menuSnap.exists) throw new Error("ITEM_NOT_FOUND");
-        const menu = menuSnap.data()!;
-        if (menu.visible === false || menu.available === false || menu.stock === 0) throw new Error("ITEM_UNAVAILABLE");
-        items.push({ itemId: line.itemId, name: String(menu.name), price: Number(menu.price), quantity: Math.max(1, Number(line.quantity ?? 1)), options: Array.isArray(line.options) ? line.options : [] });
+      const reservationRef = reservationId ? adminDb.collection("reservations").doc(reservationId) : null;
+      const reservation = reservationRef ? await tx.get(reservationRef) : null;
+      if (reservationRef && !reservation?.exists) throw new Error("NOT_FOUND");
+      if (reservation && !["pending", "confirmed", "arrived"].includes(String(reservation.data()?.status))) throw new Error("INVALID_STATUS");
+
+      if (reservationId) {
+        const existing = await tx.get(adminDb.collection("orders").where("reservationId", "==", reservationId));
+        const active = existing.docs.find(d => ["active", "preparing", "ready", "served"].includes(String(d.data().status)) && d.data().paymentStatus !== "paid");
+        if (active && !extra.length) return plain({ id: active.id, ...active.data() }) as Record<string, unknown>;
+        if (active) throw new Error("ORDER_EXISTS");
       }
-      const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+      const wanted = new Map<string, number>();
+      const pre = (reservation?.data()?.preOrderItems ?? []) as { itemId: string; quantity: number }[];
+      for (const l of [...pre, ...extra]) wanted.set(l.itemId, (wanted.get(l.itemId) ?? 0) + Math.max(1, Number(l.quantity ?? 1)));
+
+      const lines: Line[] = [];
+      const stockLines: { itemId: string; quantity: number }[] = [];
+      const menuSnaps = await Promise.all([...wanted.keys()].map(id => tx.get(adminDb.collection("menuItems").doc(id))));
+      for (const snap of menuSnaps) {
+        if (!snap.exists) throw new Error("ITEM_NOT_FOUND");
+        const menu = snap.data()!;
+        const quantity = wanted.get(snap.id)!;
+        if (menu.available === false || menu.stock === 0) throw new Error(`ITEM_UNAVAILABLE:${menu.name}`);
+        if (typeof menu.stock === "number") {
+          if (menu.stock < quantity) throw new Error(`ITEM_UNAVAILABLE:${menu.name} (only ${menu.stock} left)`);
+          tx.update(snap.ref, { stock: menu.stock - quantity });
+          stockLines.push({ itemId: snap.id, quantity });
+        }
+        lines.push({ itemId: snap.id, name: String(menu.name), price: Number(menu.price), quantity, options: [] });
+      }
+      if (!lines.length) throw new Error("EMPTY");
+      const subtotal = Math.round(lines.reduce((sum, l) => sum + l.price * l.quantity, 0) * 100) / 100;
       const totals = { subtotal, tax: 0, total: subtotal };
       const orderRef = adminDb.collection("orders").doc();
-      tx.update(reservationRef, { status: "arrived", codeUsedAt: now(), arrivedAt: now() });
-      tx.set(orderRef, { reservationId: body.reservationId, uid: reservation.uid ?? null, source: "reservation", status: "active", paymentStatus: "unpaid", items, totals, startedBy: staff.uid, createdAt: now() });
-      return { id: orderRef.id, reservationId: body.reservationId, uid: reservation.uid ?? null, source: "reservation", status: "active", paymentStatus: "unpaid", items, totals };
+      const uid = reservation?.data()?.uid ?? null;
+      if (reservationRef) tx.update(reservationRef, { status: "arrived", codeUsedAt: now(), arrivedAt: now() });
+      tx.set(orderRef, { reservationId: reservationId ?? null, uid, source: reservationId ? "reservation" : "walkin", status: "active", paymentStatus: "unpaid", items: lines, totals, stockLines, startedBy: staff.uid, createdAt: now() });
+      return { id: orderRef.id, reservationId: reservationId ?? null, uid, source: reservationId ? "reservation" : "walkin", status: "active", paymentStatus: "unpaid", items: lines, totals };
     });
+    refreshMenu();
     return Response.json({ data: order });
   } catch (e) {
-    if (e instanceof Error && e.message === "NOT_FOUND") return error("NOT_FOUND", "Reservation not found", 404);
-    if (e instanceof Error && e.message === "INVALID_STATUS") return error("INVALID_STATUS", "Reservation cannot be started", 409);
-    if (e instanceof Error && e.message === "ITEM_NOT_FOUND") return error("ITEM_NOT_FOUND", "A pre-order item no longer exists", 409);
-    if (e instanceof Error && e.message === "ITEM_UNAVAILABLE") return error("ITEM_UNAVAILABLE", "A pre-order item is no longer available", 409);
-    if (e instanceof Error && e.message === "INVALID_CART") return error("INVALID_CART", "Pre-order lines must contain itemId values", 409);
-    return error("SERVER_ERROR", "Could not start order", 500);
+    const m = e instanceof Error ? e.message : "";
+    if (m === "NOT_FOUND") return error("NOT_FOUND", "Reservation not found", 404);
+    if (m === "INVALID_STATUS") return error("INVALID_STATUS", "This reservation was cancelled or already completed", 409);
+    if (m === "ORDER_EXISTS") return error("ORDER_EXISTS", "This table already has an open order. Take payment first.", 409);
+    if (m === "ITEM_NOT_FOUND") return error("ITEM_NOT_FOUND", "An item no longer exists on the menu", 409);
+    if (m === "EMPTY") return error("EMPTY_ORDER", "Add at least one item first", 400);
+    if (m.startsWith("ITEM_UNAVAILABLE")) return error("ITEM_UNAVAILABLE", `${m.slice("ITEM_UNAVAILABLE:".length) || "An item"} is sold out`, 409);
+    throw e;
   }
-}
+});

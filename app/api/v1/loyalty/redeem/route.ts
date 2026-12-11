@@ -9,7 +9,7 @@ const body = z.object({ rewardId: z.string().min(1) });
 /** Redeems an active reward, deducting its point cost atomically and recording the ledger entry. */
 export async function POST(request: Request) {
   let user;
-  try { user = await requireUser(request); } catch (e) { return e as Response; }
+  try { user = await requireUser(request); } catch (e) { if (e instanceof Response) return e; throw e; }
   let parsed;
   try { parsed = body.parse(await request.json()); } catch { return error("INVALID_REQUEST", "rewardId is required"); }
   const rewardRef = adminDb.collection("rewards").doc(parsed.rewardId);

@@ -1,71 +1,126 @@
-﻿import Link from "next/link";
+// app/page.tsx
+"use client";
 
-const features: [string, string, string][] = [
-  ["Menu", "Live cards of what is in the kitchen, with prices and sold-out states.", "/menu"],
-  ["Reserve", "Book a future table and pre-order so the food is ready when you arrive.", "/reserve"],
-  ["Songs", "Add a track to the room queue and it plays on its own.", "/songs"],
+import Link from "next/link";
+import { motion, useScroll, useTransform } from "framer-motion";
+import { useRef } from "react";
+import { CountUp, Magnetic, Reveal, SteamCup, StaggerInView, Item, itemVariant, Tilt, Equalizer } from "@/components/ui";
+import { Icon, type IconName } from "@/components/icon";
+
+const features = [
+  { href: "/menu", icon: "cake", title: "Live menu", body: "See what's fresh right now, with sold-out items marked so you never get let down at the counter.", tone: "from-amber-100 to-orange-50" },
+  { href: "/reserve", icon: "calendar", title: "Reserve & pre-order", body: "Pick a time, add your order, and get a 6-character code. Your drink is ready when you walk in.", tone: "from-orange-100 to-rose-50" },
+  { href: "/songs", icon: "music", title: "Pick the music", body: "Search any song and add it to the room playlist. It plays on its own.", tone: "from-stone-100 to-amber-50" },
+  { href: "/loyalty", icon: "star", title: "Earn rewards", body: "Every cash order earns points toward free drinks and pastries.", tone: "from-yellow-100 to-orange-50" },
 ];
+const marquee = ["Espresso", "Flat white", "Cafe latte", "Cold brew", "Butter croissant", "Matcha", "Mocha", "Americano", "Cinnamon roll", "Cappuccino"];
+const steps = [["Reserve", "Choose a time and pre-order online."], ["Arrive", "Tell us your code at the counter."], ["Sip", "Pay cash, earn points, request a song."]];
 
 export default function Home() {
+  const hero = useRef<HTMLElement>(null);
+  const { scrollYProgress } = useScroll({ target: hero, offset: ["start start", "end start"] });
+  const imgY = useTransform(scrollYProgress, [0, 1], ["0%", "22%"]);
+  const textY = useTransform(scrollYProgress, [0, 1], ["0%", "-12%"]);
+  const fade = useTransform(scrollYProgress, [0, 0.8], [1, 0]);
+
   return (
     <main>
-      <section aria-labelledby="home-h">
-        <div className="relative">
-          <img
-            src="/assets/photos/photo-m187311853-1200.webp"
-            alt="A barista's hands tamping ground coffee in a portafilter beside an espresso machine"
-            className="h-80 w-full object-cover sm:h-[420px] lg:h-[480px]"
-            style={{ objectPosition: "58% 50%" }}
-          />
-        </div>
-        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 lg:grid-cols-2 lg:py-16">
+      <section ref={hero} className="relative -mt-[76px] flex min-h-[100svh] items-center overflow-hidden bg-coffee-950 text-white">
+        <motion.img style={{ y: imgY }} src="/assets/photos/photo-m187311853-1200.webp" alt="A barista tamping coffee in a portafilter beside an espresso machine" className="absolute inset-0 h-[120%] w-full object-cover opacity-45" />
+        <div className="absolute inset-0 bg-gradient-to-t from-coffee-950 via-coffee-950/60 to-coffee-950/30" />
+        <div aria-hidden className="absolute -left-24 top-24 h-80 w-80 animate-blob bg-ember-500/35 blur-3xl" />
+        <div aria-hidden className="absolute -right-20 bottom-10 h-96 w-96 animate-blob bg-amber-400/20 blur-3xl [animation-delay:-6s]" />
+        {(["coffee", "bean", "croissant", "bean", "cookie"] as const).map((e, i) => (
+          <span key={i} aria-hidden className="absolute animate-floaty opacity-40" style={{ left: `${8 + i * 21}%`, top: `${18 + ((i * 37) % 55)}%`, animationDelay: `${i * -1.4}s` }}><Icon name={e} className="h-9 w-9 text-ember-400 sm:h-14 sm:w-14" strokeWidth={1.5} /></span>
+        ))}
+
+        <motion.div style={{ y: textY, opacity: fade }} className="relative mx-auto grid w-full max-w-7xl items-center gap-10 px-5 pb-16 pt-36 lg:grid-cols-[1.3fr_1fr]">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-coffee-500">Coffee bar &middot; Manila</p>
-            <h1 id="home-h" className="enter mt-3 text-4xl font-bold tracking-tight text-coffee-900 lg:text-5xl">The Daily Grind</h1>
-            <p className="mt-4 max-w-md text-lg text-coffee-700">Espresso and filter coffee, pastries made every morning, open daily from 7:00 to 20:00.</p>
+            <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-[0.2em] text-orange-200 backdrop-blur">
+              <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-green-400" /></span>
+              Open daily · 7:00–20:00 · Manila
+            </motion.p>
+            <h1 className="mt-6 font-display text-5xl font-extrabold leading-[1.02] tracking-tight sm:text-7xl lg:text-8xl">
+              {["Coffee", "worth"].map((w, i) => <motion.span key={w} initial={{ opacity: 0, y: 50, rotate: 3 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ delay: 0.1 + i * 0.12, duration: 0.8, ease: [0.22, 1, 0.36, 1] }} className="mr-4 inline-block">{w}</motion.span>)}
+              <motion.span initial={{ opacity: 0, y: 50, rotate: 3 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ delay: 0.34, duration: 0.8, ease: [0.22, 1, 0.36, 1] }} className="text-grad inline-block italic">the grind.</motion.span>
+            </h1>
+            <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.7 }} className="mt-6 max-w-lg text-lg text-coffee-200">Reserve a table, pre-order your favorites, earn rewards, and choose the music. All before you walk through the door.</motion.p>
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.85 }} className="mt-9 flex flex-wrap gap-3">
+              <Magnetic><Link href="/reserve" className="btn-ember !px-7 !py-4 text-base">Reserve a table <span aria-hidden>→</span></Link></Magnetic>
+              <Magnetic><Link href="/menu" className="btn !border !border-white/25 !bg-white/10 !px-7 !py-4 text-base text-white backdrop-blur hover:!bg-white/20">See the menu</Link></Magnetic>
+            </motion.div>
           </div>
-          <div className="flex flex-col justify-center gap-4">
-            <Link href="/reserve" className="press group flex h-14 items-center justify-between rounded-2xl bg-coffee-900 px-6 text-lg font-bold text-white">
-              Reserve a table
-              <span aria-hidden="true" className="transition group-hover:translate-x-1">&rarr;</span>
-            </Link>
-            <Link href="/menu" className="press group flex h-14 items-center justify-between rounded-2xl border border-coffee-200 bg-white px-6 text-lg font-bold text-coffee-900">
-              See the menu
-              <span aria-hidden="true" className="transition group-hover:translate-x-1">&rarr;</span>
-            </Link>
-          </div>
-        </div>
+          <motion.div initial={{ opacity: 0, scale: 0.8, rotate: -6 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ delay: 0.5, type: "spring", stiffness: 120, damping: 14 }} className="hidden justify-self-center lg:block">
+            <Tilt className="glass-dark rounded-[2rem] p-8 text-center" max={10}>
+              <SteamCup className="mx-auto mt-6 h-36 w-36" />
+              <p className="mt-6 font-display text-2xl font-bold">Today's pour</p>
+              <p className="mt-1 text-sm text-coffee-300">Single-origin espresso · notes of cocoa</p>
+              <div className="mt-5 flex items-center justify-center gap-3 text-orange-300"><Equalizer className="h-5" /><span className="text-xs font-bold uppercase tracking-widest">Now playing in the cafe</span></div>
+            </Tilt>
+          </motion.div>
+        </motion.div>
+        <motion.div aria-hidden animate={{ y: [0, 10, 0] }} transition={{ repeat: Infinity, duration: 2 }} className="absolute bottom-6 left-1/2 hidden -translate-x-1/2 text-xs font-bold uppercase tracking-[0.3em] text-white/50 sm:block">Scroll ↓</motion.div>
       </section>
 
-      <section aria-labelledby="features-h" className="border-t border-coffee-100 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-14">
-          <h2 id="features-h" className="text-2xl font-bold text-coffee-900">Order, book, and control the music</h2>
-          <div className="stagger mt-8 grid gap-5 md:grid-cols-3">
-            {features.map(([title, body, href]) => (
-              <Link key={href} href={href} className="lift group flex flex-col rounded-3xl border border-coffee-100 bg-coffee-50/50 p-6">
-                <h3 className="text-lg font-bold text-coffee-900 underline-draw">{title}</h3>
-                <p className="mt-2 flex-1 text-sm text-coffee-700">{body}</p>
-                <span className="mt-4 text-sm font-bold text-coffee-500">Open {title} <span aria-hidden="true">&rarr;</span></span>
-              </Link>
-            ))}
-          </div>
+      <div className="overflow-hidden border-y border-coffee-100 bg-coffee-900 py-4 text-orange-100" aria-hidden>
+        <div className="flex w-max animate-marquee gap-10 whitespace-nowrap font-display text-xl font-bold">
+          {[...marquee, ...marquee, ...marquee, ...marquee].map((w, i) => <span key={i} className="flex items-center gap-10">{w}<Icon name="sparkles" className="h-4 w-4 text-ember-500" /></span>)}
         </div>
+      </div>
+
+      <section className="mx-auto max-w-7xl px-5 py-24">
+        <Reveal><p className="eyebrow">Everything in one place</p><h2 className="mt-2 max-w-2xl font-display text-4xl font-bold sm:text-5xl">Skip the line. <span className="text-grad">Keep the vibe.</span></h2></Reveal>
+        <StaggerInView className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {features.map(f => (
+            <Item key={f.href} variants={itemVariant}>
+              <Tilt className="h-full rounded-3xl">
+                <Link href={f.href} className={`group flex h-full flex-col rounded-3xl border border-coffee-100 bg-gradient-to-br ${f.tone} p-6 shadow-soft transition-shadow hover:shadow-lift`}>
+                  <span className="grid h-14 w-14 place-items-center rounded-2xl bg-white text-ember-600 shadow-soft transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-110"><Icon name={f.icon as IconName} className="h-7 w-7" /></span>
+                  <h3 className="mt-5 font-display text-xl font-bold">{f.title}</h3>
+                  <p className="mt-2 flex-1 text-sm leading-6 text-coffee-700">{f.body}</p>
+                  <span className="mt-5 text-sm font-bold text-ember-600">Open <span aria-hidden className="inline-block transition-transform group-hover:translate-x-1.5">→</span></span>
+                </Link>
+              </Tilt>
+            </Item>
+          ))}
+        </StaggerInView>
       </section>
 
-      <section aria-labelledby="visit-h" className="bg-coffee-900 text-white">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-14 md:grid-cols-2">
-          <div>
-            <h2 id="visit-h" className="text-2xl font-bold">Visit</h2>
-            <dl className="mt-5 space-y-3 text-sm">
-              <div className="flex justify-between border-b border-white/15 pb-3"><dt className="text-orange-200">Hours</dt><dd className="font-semibold">Daily 7:00&ndash;20:00</dd></div>
-              <div className="flex justify-between border-b border-white/15 pb-3"><dt className="text-orange-200">Where</dt><dd className="font-semibold">Manila</dd></div>
-              <div className="flex justify-between border-b border-white/15 pb-3"><dt className="text-orange-200">Payment</dt><dd className="font-semibold">Cash at the counter</dd></div>
+      <section className="bg-coffee-900 text-white">
+        <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-24 lg:grid-cols-2">
+          <Reveal>
+            <p className="eyebrow !text-orange-300">How it works</p>
+            <h2 className="mt-2 font-display text-4xl font-bold sm:text-5xl">Three steps to your cup</h2>
+            <ol className="mt-10 space-y-6">
+              {steps.map(([t, b], i) => (
+                <motion.li key={t} initial={{ opacity: 0, x: -30 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.15, duration: 0.6 }} className="flex gap-5">
+                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-ember-500 font-display text-xl font-bold shadow-glow">{i + 1}</span>
+                  <div><p className="font-display text-xl font-bold">{t}</p><p className="text-coffee-300">{b}</p></div>
+                </motion.li>
+              ))}
+            </ol>
+            <dl className="mt-12 grid grid-cols-3 gap-4 text-center">
+              {[[13, "hrs open daily", ""], [100, "pts = a free drink", ""], [30, "min booking lead", ""]].map(([n, l]) => (
+                <div key={l as string} className="rounded-2xl bg-white/5 p-4"><dd className="font-display text-3xl font-bold text-orange-300"><CountUp value={n as number} /></dd><dt className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-coffee-300">{l as string}</dt></div>
+              ))}
             </dl>
-          </div>
-          <div className="flex flex-col justify-center">
-            <img src="/assets/photos/photo-m28989985-1200.webp" alt="A hand holding a small white cup under a bottomless portafilter as espresso runs, pressure gauge and steel machine behind" loading="lazy" className="zoom-in-frame h-64 w-full rounded-3xl object-cover" style={{ objectPosition: "62% 62%" }} />
-          </div>
+          </Reveal>
+          <Reveal delay={0.15}>
+            <div className="relative">
+              { }
+              <img src="/assets/photos/photo-m28989985-1200.webp" alt="Espresso running from a bottomless portafilter into a small white cup" loading="lazy" className="aspect-[4/3] w-full rounded-[2rem] object-cover shadow-lift" />
+              <motion.div animate={{ y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 4 }} className="glass absolute -bottom-6 -left-4 rounded-2xl px-5 py-3 text-coffee-900 sm:-left-8"><p className="text-xs font-bold uppercase tracking-wider text-ember-600">Fresh every morning</p><p className="font-display text-lg font-bold">Baked at 6 AM</p></motion.div>
+            </div>
+          </Reveal>
         </div>
+      </section>
+
+      <section className="mx-auto max-w-5xl px-5 py-24 text-center">
+        <Reveal>
+          <h2 className="font-display text-4xl font-bold sm:text-6xl">Ready for a <span className="text-grad">better coffee run?</span></h2>
+          <p className="mx-auto mt-4 max-w-lg text-coffee-700">Cash only, paid at the counter. Sign in with Google to collect points.</p>
+          <div className="mt-8 flex justify-center gap-3"><Magnetic><Link href="/reserve" className="btn-ember !px-8 !py-4 text-base">Reserve now</Link></Magnetic><Magnetic><Link href="/loyalty" className="btn-ghost !px-8 !py-4 text-base">My rewards</Link></Magnetic></div>
+        </Reveal>
       </section>
     </main>
   );

@@ -1,25 +1,21 @@
 import { adminDb } from "@/lib/firebase-admin";
 import { requireUser } from "@/lib/auth";
-import { error } from "@/lib/api";
+import { handle, plain } from "@/lib/api";
 
-/** Returns the signed-in user's points balance, active rewards, and recent loyalty activity. */
-export async function GET(request: Request) {
-  try {
-    const user = await requireUser(request);
-    const uid = user.uid;
-    const [userSnap, rewardsSnap, txSnap, settingsSnap] = await Promise.all([
-      adminDb.collection("users").doc(uid).get(),
-      adminDb.collection("rewards").where("active", "==", true).get(),
-      adminDb.collection("loyaltyTransactions").where("uid", "==", uid).orderBy("createdAt", "desc").limit(20).get(),
-      adminDb.collection("settings").doc("general").get(),
-    ]);
-    const points = Number(userSnap.data()?.points ?? 0);
-    const pointsPerPeso = Number(settingsSnap.data()?.pointsPerPeso ?? 100);
-    const rewards = (rewardsSnap.docs.map(d => ({ id: d.id, name: String(d.data()?.name ?? ""), points: Number(d.data()?.points ?? 0), active: Boolean(d.data()?.active ?? true) })) as Array<{ id: string; name: string; points: number; active: boolean }>).sort((a, b) => Number(a.points ?? 0) - Number(b.points ?? 0));
-    const transactions = txSnap.docs.map(d => { const data = d.data(); return { ...data, createdAt: data.createdAt?.toDate?.() ?? data.createdAt }; });
-    return Response.json({ data: { uid, points, pointsPerPeso, rewards, transactions } });
-  } catch (e) {
-    if (e instanceof Response) return e;
-    return error("SERVER_ERROR", "Could not load your loyalty card", 500);
-  }
-}
+export const dynamic = "force-dynamic";
+
+/** Points balance, active rewards, and recent activity for the signed-in customer. */
+export const GET = handle(async (request: Request) => {
+  const user = await requireUser(request);
+  const [userSnap, rewardsSnap, txSnap, settingsSnap] = await Promise.all([
+    adminDb.collection("users").doc(user.uid).get(),
+    adminDb.collection("rewards").get(),
+    adminDb.collection("loyaltyTransactions").where("uid", "==", user.uid).limit(100).get(),
+    adminDb.collection("settings").doc("general").get(),
+  ]);
+  const rewards = rewardsSnap.docs.map(d => ({ id: d.id, name: String(d.data().name ?? ""), points: Number(d.data().points ?? 0), active: d.data().active !== false }))
+    .filter(r => r.active).sort((a, b) => a.points - b.points);
+  const transactions = txSnap.docs.map(d => plain(d.data()) as Record<string, unknown>)
+    .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""))).slice(0, 20);
+  return Response.json({ data: { uid: user.uid, points: Number(userSnap.data()?.points ?? 0), pesosPerPoint: Number(settingsSnap.data()?.pointsPerPeso ?? 10), rewards, transactions } });
+});

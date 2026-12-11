@@ -13,7 +13,7 @@ async function main() {
   await adminDb.collection("optionGroups").doc("milk").set({ name: "Milk", type: "single", required: true, min: 1, max: 1, options: [{ name: "Regular", priceDelta: 0, default: true }, { name: "Oat", priceDelta: 25, default: false }] });
   await adminDb.collection("rewards").doc("free-drink").set({ name: "Free drink", points: 100, active: true });
   await adminDb.collection("rewards").doc("free-pastry").set({ name: "Free pastry", points: 60, active: true });
-  await adminDb.collection("settings").doc("general").set({ pointsPerPeso: 100 });
+  await adminDb.collection("settings").doc("general").set({ pointsPerPeso: 10 });
   await adminDb.collection("songSettings").doc("default").set({ provider: "deezer", playbackMode: "AUTO", moderationMode: "auto", limits: { maxRequestsPerOrder: 5, maxSongLengthMs: 420000 }, blocklist: [] });
   console.log("Seeded");
 }

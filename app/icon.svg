@@ -1,0 +1,8 @@
+<!-- app/icon.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="16" fill="#3b2015"/>
+  <path d="M16 27h28v10c0 8-6 14-14 14s-14-6-14-14V27z" fill="#fdf6ec"/>
+  <path d="M44 30h4a6 6 0 0 1 0 12h-4" fill="none" stroke="#fdf6ec" stroke-width="4" stroke-linecap="round"/>
+  <rect x="16" y="27" width="28" height="4" fill="#e3c8a9"/>
+  <path d="M24 10c-3 3 3 5 0 9M32 8c-3 3 3 5 0 9M40 10c-3 3 3 5 0 9" fill="none" stroke="#f97316" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

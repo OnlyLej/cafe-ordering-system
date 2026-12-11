@@ -1,182 +1,183 @@
-﻿"use client";
+// app/admin/page.tsx
+"use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import AuthButton from "@/components/auth-button";
-import { auth } from "@/lib/firebase";
+import { AnimatePresence, motion } from "framer-motion";
+import { CountUp, Empty, Gate, PageHeader, Spinner, Stagger, Item, itemVariant } from "@/components/ui";
+import { useAuth, useToast } from "@/components/providers";
+import { niceTime } from "@/lib/format";
+import { Icon, type IconName } from "@/components/icon";
+import SpeakerControls from "@/components/speaker-controls";
+import { parsePlaylistId } from "@/lib/playlist";
+import type { SongRequest, SongSettings } from "@/lib/types";
 
-type QueueItem = { id: string; title: string; artist?: string; status: string; previewUrl?: string };
-type SongSettings = { provider: string; playbackMode: string; moderationMode: "auto" | "manual"; limits: { maxRequestsPerOrder: number; maxSongLengthMs: number }; blocklist: string[] };
-const cards: [string, string, string, string][] = [
-  ["/pos", "Counter & POS", "Start reservation orders by code and take cash payments.", "POS"],
-  ["/admin/menu", "Menu manager", "Add items, manage the catalog, and publish the live menu.", "MENU"],
-  ["/docs", "Staff guide", "Setup, runbook, and role notes for customers, staff, and the owner.", "DOCS"],
-];
+type Overview = { date: string; reservations: { id: string; time: string; name: string; partySize: number; status: string; code?: string }[]; orders: { total: number; open: number; paid: number }; revenue: number; pendingSongs: number };
+type Queue = { moderationMode: "auto" | "manual"; pending: SongRequest[]; live: SongRequest[] };
 const PRESET_BLOCKS = ["Baby Shark", "Never Gonna Give You Up"];
+const statusTone: Record<string, string> = { pending: "bg-amber-100 text-amber-800", confirmed: "bg-blue-100 text-blue-800", arrived: "bg-green-100 text-green-800", cancelled: "bg-red-100 text-red-700" };
 
-export default function AdminPage() {
-  const [role, setRole] = useState<string>();
-  const [queue, setQueue] = useState<QueueItem[]>([]);
+export default function AdminPage() { return <Gate need="staff"><Admin /></Gate>; }
+
+function Admin() {
+  const { call, isAdmin } = useAuth();
+  const toast = useToast();
+  const [overview, setOverview] = useState<Overview>();
+  const [queue, setQueue] = useState<Queue>();
   const [settings, setSettings] = useState<SongSettings>();
-  const [note, setNote] = useState("");
-  const [blockInput, setBlockInput] = useState("");
+  const [block, setBlock] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [playlist, setPlaylist] = useState("");
 
-  const loadQueue = useCallback(async () => {
-    const bearer = await auth.currentUser?.getIdToken();
-    const response = await fetch("/api/v1/admin/songs/queue", { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
-    const body = await response.json();
-    if (response.ok) setQueue((body.data?.items ?? []) as QueueItem[]);
-  }, []);
-
-  const loadSettings = useCallback(async () => {
-    const bearer = await auth.currentUser?.getIdToken();
-    const response = await fetch("/api/v1/admin/songs/settings", { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
-    const body = await response.json();
-    if (response.ok) setSettings(body.data as SongSettings);
-  }, []);
-
-  useEffect(() => auth.onAuthStateChanged(async user => {
-    setRole(user ? String((await user.getIdTokenResult()).claims.role ?? "customer") : undefined);
-  }), []);
+  const loadAll = useCallback(async () => {
+    const [o, q, s] = await Promise.allSettled([call<Overview>("/admin/overview"), call<Queue>("/admin/songs/queue"), call<SongSettings>("/admin/songs/settings")]);
+    if (o.status === "fulfilled") setOverview(o.value); if (q.status === "fulfilled") setQueue(q.value); if (s.status === "fulfilled") { setSettings(s.value); setPlaylist(s.value.autoFillPlaylist ?? ""); }
+    if ([o, q, s].some(x => x.status === "rejected")) toast("Some dashboard data could not be loaded", "err");
+  }, [call, toast]);
+  useEffect(() => { void loadAll(); const t = setInterval(() => { if (!document.hidden) void call<Queue>("/admin/songs/queue").then(setQueue).catch(() => {}); }, 10000); return () => clearInterval(t); }, [loadAll, call]);
 
   useEffect(() => {
-    if (role !== "staff" && role !== "admin") return;
-    void loadQueue(); void loadSettings();
-    const timer = setInterval(() => void loadQueue(), 10000);
-    return () => clearInterval(timer);
-  }, [role, loadQueue, loadSettings]);
+    const s = new URLSearchParams(window.location.search).get("spotify");
+    if (!s) return;
+    toast(s === "connected" ? "Spotify connected" : "Spotify connection failed", s === "connected" ? "ok" : "err");
+    window.history.replaceState(null, "", "/admin");
+  }, [toast]);
 
-  async function decide(item: QueueItem, status: "approved" | "rejected" | "autoqueued") {
-    const bearer = await auth.currentUser?.getIdToken();
-    const response = await fetch(`/api/v1/admin/songs/queue/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }, body: JSON.stringify({ status }) });
-    const body = await response.json();
-    setNote(response.ok ? `${item.title} ${status === "rejected" ? "removed" : "queued"}.` : body.error?.message ?? "Could not update the song");
-    await loadQueue();
+  async function decide(item: SongRequest, status: "approved" | "rejected" | "cancelled") {
+    try { await call(`/admin/songs/queue/${item.id}`, { method: "PATCH", body: JSON.stringify({ status }) }); toast(status === "approved" ? `"${item.title}" approved` : `"${item.title}" removed`, status === "approved" ? "ok" : "info"); setQueue(await call<Queue>("/admin/songs/queue")); }
+    catch (e) { toast(e instanceof Error ? e.message : "Could not update", "err"); }
   }
-
-  async function saveSettings(patch: Partial<SongSettings>) {
-    if (!settings) return;
-    const bearer = await auth.currentUser?.getIdToken();
-    const response = await fetch("/api/v1/admin/songs/settings", { method: "PATCH", headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }, body: JSON.stringify({ ...settings, ...patch }) });
-    const body = await response.json();
-    if (response.ok) setSettings(body.data as SongSettings);
-    else setNote(body.error?.message ?? "Could not save settings");
+  async function save(patch: Partial<SongSettings>) {
+    if (!settings || !isAdmin) return; setSaving(true);
+    const prev = settings; setSettings({ ...settings, ...patch });
+    try { setSettings(await call<SongSettings>("/admin/songs/settings", { method: "PATCH", body: JSON.stringify(patch) })); }
+    catch (e) { setSettings(prev); toast(e instanceof Error ? e.message : "Could not save", "err"); }
+    finally { setSaving(false); }
   }
-
-  async function addBlock() {
-    const value = blockInput.trim();
-    if (!value || !settings) return;
-    await saveSettings({ blocklist: [...new Set([...settings.blocklist, value])] });
-    setBlockInput("");
+  async function connectSpotify() {
+    try { const { url } = await call<{ url: string }>("/admin/songs/spotify/login"); window.location.href = url; }
+    catch (e) { toast(e instanceof Error ? e.message : "Could not start Spotify login", "err"); }
   }
-
-  if (role !== "staff" && role !== "admin") {
-    return (
-      <main className="mx-auto max-w-3xl px-4 py-16">
-        <div className="rounded-3xl border border-coffee-100 bg-white p-10 text-center shadow-sm">
-          <h1 className="text-3xl font-bold">Staff sign in</h1>
-          <p className="mt-3 text-coffee-700">The admin panel is for staff and the owner. Use a Google account with the staff or admin role.</p>
-          <div className="mt-6 flex justify-center"><AuthButton /></div>
-        </div>
-      </main>
-    );
+  async function savePlaylist() {
+    if (playlist.trim() && !parsePlaylistId(playlist)) return toast("That doesn't look like a Spotify playlist link", "err");
+    await save({ autoFillPlaylist: playlist.trim() });
+    toast("Playlist saved");
   }
+  async function addBlock(v = block) { const t = v.trim(); if (!t || !settings) return; await save({ blocklist: [...new Set([...settings.blocklist, t])] }); setBlock(""); }
 
-  const moderation = settings?.moderationMode ?? "auto";
+  const mode = settings?.moderationMode ?? "auto";
+  const stats: [string, number, IconName, string, number?][] = overview ? [
+    ["Reservations today", overview.reservations.length, "calendar", "from-amber-100 to-orange-50"],
+    ["Orders today", overview.orders.total, "receipt", "from-orange-100 to-rose-50"],
+    ["Cash collected", overview.revenue, "cash", "from-green-100 to-emerald-50", 2],
+    ["Songs waiting", overview.pendingSongs, "music", "from-stone-100 to-amber-50"],
+  ] : [];
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10 lg:py-14">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-coffee-500">{role === "admin" ? "Owner" : "Staff"} panel</p>
-          <h1 className="mt-2 text-4xl font-bold tracking-tight text-coffee-900">Admin</h1>
-        </div>
-        <AuthButton />
-      </div>
+    <main className="mx-auto max-w-6xl px-5 py-10 lg:py-14">
+      <PageHeader eyebrow={isAdmin ? "Owner panel" : "Staff panel"} title={<>Admin <span className="text-grad">dashboard</span></>}>Today at a glance, plus the tools to run the counter, menu and music.</PageHeader>
 
-      {note && <p role="status" className="mt-6 rounded-xl bg-orange-100 px-4 py-3 text-sm font-semibold text-coffee-900">{note}</p>}
-
-      <div className="stagger mt-8 grid gap-5 md:grid-cols-3">
-        {cards.map(([href, title, body, mark]) => (
-          <a key={href} href={href} className="group rounded-3xl border border-coffee-100 bg-white p-6 shadow-sm transition">
-            <span className="text-xs font-black tracking-[0.2em] text-coffee-500">{mark}</span>
-            <h2 className="mt-3 text-xl font-bold text-coffee-900 underline-draw">{title}</h2>
-            <p className="mt-2 text-sm text-coffee-700">{body}</p>
-          </a>
+      <Stagger className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {!overview && [0, 1, 2, 3].map(i => <div key={i} className="skeleton h-28" />)}
+        {stats.map(([label, value, icon, tone, dec]) => (
+          <Item key={label} variants={itemVariant} className={`rounded-3xl border border-coffee-100 bg-gradient-to-br ${tone} p-5 shadow-soft`}>
+            <div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wider text-coffee-600">{label}</p><Icon name={icon} className="h-5 w-5 text-coffee-700" /></div>
+            <p className="mt-2 font-display text-3xl font-extrabold tabular-nums"><CountUp value={value} decimals={dec ?? 0} prefix={dec ? "₱" : ""} /></p>
+          </Item>
         ))}
-      </div>
+      </Stagger>
 
-      {settings && (
-        <section className="mt-10 rounded-3xl border border-coffee-100 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-bold text-coffee-900">Song requests</h2>
-          <p className="mt-1 text-sm text-coffee-700">Auto mode plays every request immediately. Manual mode holds each one for you to approve.</p>
+      <Stagger className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {([["/pos", "card", "Counter & POS", "Start orders by code, ring up walk-ins, take cash."], ["/kitchen", "chef", "Kitchen board", "Move orders from new to preparing to ready."], ["/admin/menu", "cake", "Menu manager", "Edit items, photos, prices, stock and availability."], ...(isAdmin ? [["/admin/analytics", "chart", "Sales & orders", "Revenue, best sellers and busy hours."]] : []), ["/status", "monitor", "Customer screen", "The public order board for a counter TV."], ["/docs", "book", "Staff guide", "Runbooks and how-tos for the whole team."]] as [string, IconName, string, string][]).map(([href, icon, t, b]) => (
+          <Item key={href} variants={itemVariant}><Link href={href} className="card group flex h-full items-start gap-4 p-5 transition-shadow hover:shadow-lift"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-coffee-900 text-orange-100 transition group-hover:rotate-[-8deg] group-hover:scale-110"><Icon name={icon} className="h-6 w-6" /></span><div><p className="font-display text-lg font-bold">{t}</p><p className="mt-1 text-sm text-coffee-600">{b}</p></div></Link></Item>
+        ))}
+      </Stagger>
 
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <fieldset className="rounded-2xl border border-coffee-100 bg-coffee-50/60 p-4">
-              <legend className="px-1 text-xs font-semibold uppercase tracking-[0.18em] text-coffee-500">Moderation</legend>
-              <div className="mt-2 flex gap-2" role="group" aria-label="Moderation mode">
-                <button type="button" aria-pressed={moderation === "auto"} onClick={() => void saveSettings({ moderationMode: "auto" })} className={`press hit flex-1 rounded-xl px-4 py-3 text-sm font-bold ${moderation === "auto" ? "bg-coffee-900 text-white" : "border border-coffee-100 bg-white text-coffee-800"}`}>Auto-play</button>
-                <button type="button" aria-pressed={moderation === "manual"} onClick={() => void saveSettings({ moderationMode: "manual" })} className={`press hit flex-1 rounded-xl px-4 py-3 text-sm font-bold ${moderation === "manual" ? "bg-coffee-900 text-white" : "border border-coffee-100 bg-white text-coffee-800"}`}>Manual review</button>
+      <section className="card mt-8 p-6">
+        <h2 className="font-display text-2xl font-bold">Today's reservations</h2>
+        <div className="mt-4 space-y-2">
+          {!overview && <div className="skeleton h-14" />}
+          {overview && !overview.reservations.length && <Empty icon="calendar" title="Nothing booked today" />}
+          {overview?.reservations.map(r => <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-coffee-50/70 px-4 py-3 text-sm"><span className="w-20 font-bold tabular-nums">{niceTime(r.time)}</span><span className="flex-1 font-semibold">{r.name} · {r.partySize} guests</span><span className={`chip capitalize ${statusTone[r.status] ?? "bg-coffee-100"}`}>{r.status}</span><span className="rounded-lg bg-coffee-900 px-2.5 py-1 font-mono text-xs font-bold tracking-widest text-white">{r.code}</span></div>)}
+        </div>
+      </section>
+
+      <section className="card mt-6 p-6" aria-label="Speaker">
+        <h2 className="font-display text-2xl font-bold">Speaker</h2>
+        <p className="mt-1 text-sm text-coffee-600">Play, pause, skip and set the volume of the cafe speaker.</p>
+        <div className="mt-4"><SpeakerControls /></div>
+      </section>
+
+      <section className="card mt-6 p-6">
+        <div className="flex items-center justify-between"><h2 className="font-display text-2xl font-bold">Song requests</h2>{saving && <Spinner className="h-4 w-4 text-ember-600" />}</div>
+        {!isAdmin && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Only the owner can change these settings. You can still approve and remove songs.</p>}
+        {!settings ? <div className="skeleton mt-4 h-32" /> : (
+          <>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div className="rounded-2xl bg-coffee-50/70 p-4">
+                <p className="eyebrow !text-coffee-500">Moderation</p>
+                <div className="relative mt-3 flex rounded-2xl bg-coffee-100 p-1" role="group" aria-label="Moderation mode">
+                  {(["auto", "manual"] as const).map(m => <button key={m} type="button" disabled={!isAdmin} aria-pressed={mode === m} onClick={() => void save({ moderationMode: m })} className="relative flex-1 rounded-xl py-2.5 text-sm font-bold disabled:cursor-not-allowed">{mode === m && <motion.span layoutId="mod" className="absolute inset-0 rounded-xl bg-coffee-900" transition={{ type: "spring", stiffness: 420, damping: 32 }} />}<span className={`relative ${mode === m ? "text-white" : "text-coffee-700"}`}>{m === "auto" ? "Auto-play" : "Approve first"}</span></button>)}
+                </div>
+                <p className="mt-2 text-xs text-coffee-600">{mode === "auto" ? "Requests join the queue right away." : "Requests wait here until you approve them."}</p>
               </div>
-              <p className="mt-2 text-xs text-coffee-500">{moderation === "auto" ? "Requests play right away." : "Requests wait here for you."}</p>
-            </fieldset>
-
-            <div className="rounded-2xl border border-coffee-100 bg-coffee-50/60 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-coffee-500">Per-order limit</p>
-              <div className="mt-2 flex items-center gap-3">
-                <button type="button" aria-label="Fewer requests per order" onClick={() => void saveSettings({ limits: { ...settings.limits, maxRequestsPerOrder: Math.max(1, settings.limits.maxRequestsPerOrder - 1) } })} className="press hit grid h-11 w-11 place-items-center rounded-full border border-coffee-100 bg-white text-lg font-bold">&#8722;</button>
-                <span className="roll w-8 text-center text-xl font-bold tabular-nums" data-changed="true">{settings.limits.maxRequestsPerOrder}</span>
-                <button type="button" aria-label="More requests per order" onClick={() => void saveSettings({ limits: { ...settings.limits, maxRequestsPerOrder: Math.min(20, settings.limits.maxRequestsPerOrder + 1) } })} className="press hit grid h-11 w-11 place-items-center rounded-full border border-coffee-100 bg-white text-lg font-bold">+</button>
-                <span className="text-sm text-coffee-600">songs per order</span>
+              <div className="rounded-2xl bg-coffee-50/70 p-4">
+                <p className="eyebrow !text-coffee-500">Songs per person</p>
+                <div className="mt-3 flex items-center gap-3">
+                  <button type="button" disabled={!isAdmin} aria-label="Fewer" onClick={() => void save({ limits: { ...settings.limits, maxRequestsPerOrder: Math.max(1, settings.limits.maxRequestsPerOrder - 1) } })} className="grid h-11 w-11 place-items-center rounded-full border border-coffee-200 bg-white text-xl font-bold active:scale-90 disabled:opacity-40">−</button>
+                  <AnimatePresence mode="popLayout"><motion.span key={settings.limits.maxRequestsPerOrder} initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -12, opacity: 0 }} className="w-10 text-center font-display text-3xl font-bold tabular-nums">{settings.limits.maxRequestsPerOrder}</motion.span></AnimatePresence>
+                  <button type="button" disabled={!isAdmin} aria-label="More" onClick={() => void save({ limits: { ...settings.limits, maxRequestsPerOrder: Math.min(20, settings.limits.maxRequestsPerOrder + 1) } })} className="grid h-11 w-11 place-items-center rounded-full bg-coffee-900 text-xl font-bold text-white active:scale-90 disabled:opacity-40">+</button>
+                  <span className="text-sm text-coffee-600">waiting at once</span>
+                </div>
+                <p className="mt-2 text-xs text-coffee-600">Max track length {Math.round(settings.limits.maxSongLengthMs / 60000)} min.</p>
               </div>
-              <p className="mt-2 text-xs text-coffee-500">Max track length: {Math.round(settings.limits.maxSongLengthMs / 60000)} min</p>
             </div>
-          </div>
-
-          <div className="mt-6">
-            <h3 className="text-sm font-bold text-coffee-900">Blocklist</h3>
-            <p className="mt-1 text-xs text-coffee-500">Blocked track IDs are rejected at request time.</p>
-            <form className="mt-3 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); void addBlock(); }}>
-              <label className="sr-only" htmlFor="block-input">Track to block</label>
-              <input id="block-input" value={blockInput} onChange={event => setBlockInput(event.target.value)} placeholder="Track ID or title" className="h-11 flex-1 rounded-xl border border-coffee-100 bg-coffee-50 px-3 text-sm" />
-              <button type="submit" className="press hit h-11 rounded-xl bg-coffee-900 px-4 text-sm font-bold text-white">Block</button>
-            </form>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {PRESET_BLOCKS.map(title => (
-                <button key={title} type="button" onClick={() => void saveSettings({ blocklist: [...new Set([...settings.blocklist, title])] })} className="press hit rounded-full border border-coffee-100 bg-white px-3 py-1.5 text-xs font-semibold text-coffee-700">Block &ldquo;{title}&rdquo;</button>
-              ))}
-            </div>
-            {settings.blocklist.length > 0 && (
-              <ul className="mt-3 flex flex-wrap gap-2">
-                {settings.blocklist.map(entry => (
-                  <li key={entry} className="flex items-center gap-2 rounded-full bg-coffee-900 px-3 py-1.5 text-xs font-bold text-white">
-                    {entry}
-                    <button type="button" aria-label={`Unblock ${entry}`} onClick={() => void saveSettings({ blocklist: settings.blocklist.filter(item => item !== entry) })} className="hit grid h-5 w-5 place-items-center rounded-full text-orange-200">&times;</button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
-      )}
-
-      {moderation === "manual" && (
-        <section className="mt-6 rounded-3xl border border-coffee-100 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-bold text-coffee-900">Waiting on you</h2>
-          <p className="mt-1 text-sm text-coffee-700">These requests are held until you approve them.</p>
-          <div className="mt-4 space-y-3">
-            {queue.length === 0 && <p className="rounded-2xl border border-dashed border-coffee-100 bg-coffee-50 p-5 text-sm text-coffee-700">No requests waiting.</p>}
-            {queue.map(item => (
-              <div key={item.id} className="swap-in flex items-center justify-between gap-4 rounded-2xl border border-coffee-100 bg-coffee-50/60 p-4">
-                <div className="min-w-0"><p className="truncate font-semibold text-coffee-900">{item.title}</p><p className="truncate text-xs text-coffee-500">{item.artist ?? "Unknown artist"}</p></div>
-                <div className="flex shrink-0 gap-2">
-                  <button type="button" onClick={() => void decide(item, "approved")} className="press hit rounded-full bg-green-600 px-4 py-2 text-sm font-bold text-white">Play</button>
-                  <button type="button" onClick={() => void decide(item, "rejected")} className="press hit rounded-full border border-coffee-200 bg-white px-4 py-2 text-sm font-bold text-coffee-700">Remove</button>
+            {isAdmin && (
+              <div className="mt-4 rounded-2xl bg-coffee-50/70 p-4">
+                <p className="eyebrow !text-coffee-500">Spotify</p>
+                <div className="mt-3"><button type="button" onClick={() => void connectSpotify()} className="btn-primary btn-sm">Connect Spotify</button></div>
+                <p className="mt-2 text-xs text-coffee-600">Needs Premium, and the cafe speaker must be playing something. Songs play in full on that speaker.</p>
+                <div className="mt-5 border-t border-coffee-100 pt-4">
+                  <label className="flex items-center gap-3 text-sm font-bold"><input type="checkbox" className="h-5 w-5 accent-orange-500" checked={settings.autoFill} onChange={e => void save({ autoFill: e.target.checked })} />Keep music playing from a playlist when nobody has requested a song</label>
+                  <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); void savePlaylist(); }}>
+                    <input className="input !h-11" value={playlist} onChange={e => setPlaylist(e.target.value)} placeholder="Paste a Spotify playlist link" aria-label="Spotify playlist link" />
+                    <button className="btn-primary btn-sm !px-5" type="submit">Save</button>
+                  </form>
+                  <p className="mt-2 text-xs text-coffee-600">It plays shuffled when the speaker is idle. Requested songs still jump the line, and it stays quiet if staff paused the music.</p>
                 </div>
               </div>
-            ))}
+            )}
+            <div className="mt-6">
+              <h3 className="font-sans text-sm font-bold">Blocklist</h3>
+              <p className="text-xs text-coffee-600">Blocks any song whose title, artist or id contains the text.</p>
+              {isAdmin && <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); void addBlock(); }}><input className="input !h-11" value={block} onChange={e => setBlock(e.target.value)} placeholder="Title, artist, or track id" aria-label="Text to block" /><button className="btn-primary btn-sm !px-5" type="submit">Block</button></form>}
+              {isAdmin && <div className="mt-2 flex flex-wrap gap-2">{PRESET_BLOCKS.filter(p => !settings.blocklist.includes(p)).map(p => <button key={p} type="button" onClick={() => void addBlock(p)} className="chip border border-coffee-200 bg-white text-coffee-700 hover:border-ember-500">+ {p}</button>)}</div>}
+              <ul className="mt-3 flex flex-wrap gap-2"><AnimatePresence>{settings.blocklist.map(b => <motion.li key={b} layout initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }} className="flex items-center gap-2 rounded-full bg-coffee-900 py-1.5 pl-3 pr-2 text-xs font-bold text-white">{b}{isAdmin && <button type="button" aria-label={`Unblock ${b}`} onClick={() => void save({ blocklist: settings.blocklist.filter(x => x !== b) })} className="grid h-6 w-6 place-items-center rounded-full bg-white/20 hover:bg-white/30"><Icon name="x" className="h-3.5 w-3.5" /></button>}</motion.li>)}</AnimatePresence>{!settings.blocklist.length && <li className="text-xs text-coffee-500">Nothing blocked.</li>}</ul>
+            </div>
+          </>
+        )}
+      </section>
+
+      {mode === "manual" && (
+        <section className="card mt-6 p-6">
+          <h2 className="font-display text-2xl font-bold">Waiting for approval</h2>
+          <div className="mt-4 space-y-3">
+            {queue && !queue.pending.length && <Empty icon="check" title="All caught up">No requests are waiting.</Empty>}
+            <AnimatePresence>{queue?.pending.map(s => <motion.div key={s.id} layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 40 }} className="flex items-center gap-3 rounded-2xl bg-coffee-50/70 p-3">
+              {s.albumArt && <img src={s.albumArt} alt="" className="h-12 w-12 rounded-xl object-cover" />}
+              <div className="min-w-0 flex-1"><p className="truncate font-bold">{s.title}</p><p className="truncate text-xs text-coffee-600">{s.artist} · {s.requestedBy}</p></div>
+              <button type="button" onClick={() => void decide(s, "approved")} className="btn !bg-green-600 btn-sm text-white hover:!bg-green-700">Approve</button><button type="button" onClick={() => void decide(s, "rejected")} className="btn-ghost btn-sm">Reject</button></motion.div>)}</AnimatePresence>
           </div>
         </section>
       )}
+
+      <section className="card mt-6 p-6">
+        <h2 className="font-display text-2xl font-bold">Live queue</h2>
+        <div className="mt-4 space-y-2">
+          {queue && !queue.live.length && <Empty icon="playlist" title="The queue is empty" />}
+          <AnimatePresence>{queue?.live.map((s, i) => <motion.div key={s.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -30 }} className="flex items-center gap-3 rounded-2xl bg-coffee-50/70 px-4 py-2.5 text-sm"><span className="w-5 font-display font-bold text-coffee-400">{i + 1}</span><span className="min-w-0 flex-1 truncate"><b>{s.title}</b> <span className="text-coffee-600">· {s.artist}</span></span><button type="button" onClick={() => void decide(s, "cancelled")} className="btn-ghost btn-sm !text-red-600">Remove</button></motion.div>)}</AnimatePresence>
+        </div>
+      </section>
     </main>
   );
 }
