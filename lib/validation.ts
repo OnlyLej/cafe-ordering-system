@@ -19,3 +19,17 @@ export const songSettingsSchema = z.object({ provider: z.enum(["deezer", "spotif
 export const itemPatchSchema = itemSchema.partial();
 export const categoryPatchSchema = categorySchema.partial();
 export const songStatusSchema = z.object({ status: z.enum(["approved", "rejected", "autoqueued", "played", "cancelled"]) });
+
+export const programSchema = z.object({
+  enabled: z.boolean(), pesosPerPoint: z.number().min(1).max(10000), minSpend: z.number().min(0).max(100000), rounding: z.enum(["floor", "round"]),
+  bonusDays: z.array(z.number().int().min(0).max(6)).max(7), bonusMultiplier: z.number().min(1).max(10), maxPointsPerOrder: z.number().int().min(0).max(100000), welcomeBonus: z.number().int().min(0).max(10000),
+});
+export const rewardSchema = z.object({ name: z.string().trim().min(1).max(80), points: z.number().int().min(1).max(1_000_000), active: z.boolean().default(true) });
+export const adjustSchema = z.object({ memberCode: z.string().min(6).max(12), points: z.number().int().refine(n => n !== 0 && Math.abs(n) <= 100_000, "Enter a non-zero number up to 100,000"), reason: z.string().trim().min(3).max(120) });
+export const generalSettingsSchema = z.object({
+  cafeName: z.string().trim().min(1).max(60),
+  announcement: z.object({ enabled: z.boolean(), text: z.string().trim().max(200) }),
+  reservationsOpen: z.boolean(), seatsPerSlot: z.number().int().min(1).max(500), minLeadMinutes: z.number().int().min(0).max(1440),
+});
+export const teamSchema = z.object({ email: z.string().trim().toLowerCase().email().max(200), role: z.enum(["staff", "customer"]) });
+export const memberLinkSchema = z.object({ memberCode: z.string().max(12).nullable() });

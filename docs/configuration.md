@@ -26,6 +26,8 @@ Create `.env.local` from `.env.example` locally, or add variables in Vercel → 
 There is no card processor or online payment gateway. Staff records cash through `POST /api/v1/payments/cash`; the server checks tendered amount, calculates change, marks the order paid, and awards loyalty points once.
 
 ## Firestore admin settings
+Owners edit cafe settings at `/admin/settings` and the points program at `/admin/loyalty`. The notes below describe what those pages store.
+
 Create `settings/general` with `cafeName`, `hours`, `capacity`, `slotLengthMin`, `codeGraceHours`, `taxRate` (default `0.12`), `pointsPerPeso` (default `100`), and `staffAllowlist` (Google email strings).
 
 Create `songSettings/default` with `provider`, `playbackMode`, `moderationMode`, `limits`, `blocklist`, and `reviewTimeoutMin`.

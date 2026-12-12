@@ -42,6 +42,8 @@ export const DELETE = handle(async (request: Request) => {
   await purge("songRequests", user.uid, "delete");
   await purge("loyaltyTransactions", user.uid, "delete");
   await purge("orders", user.uid, "anonymize");
+  const memberCode = (await adminDb.collection("users").doc(user.uid).get()).data()?.memberCode;
+  if (memberCode) await adminDb.collection("memberCodes").doc(String(memberCode)).delete();
   await adminDb.collection("users").doc(user.uid).delete();
   await adminDb.collection("auditLogs").add({ action: "account.delete", actorId: user.uid, targetId: user.uid, createdAt: now() });
   await getAuth().deleteUser(user.uid);

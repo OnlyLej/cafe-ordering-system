@@ -8,6 +8,9 @@ Deploy the supplied rules and indexes.
 
 ## Collections
 - `users/{uid}`: email, displayName, photoURL, role, points, memberCode.
+- `memberCodes/{code}`: uid. Reserves each short member ID so two customers never share one. Staff type this ID at the POS to give a walk-in order's points to a member.
+- `settings/loyalty`: the points program the owner edits at `/admin/loyalty` (enabled, pesosPerPoint, minSpend, rounding, bonusDays, bonusMultiplier, maxPointsPerOrder, welcomeBonus).
+- `settings/general`: cafeName, announcement, reservationsOpen, seatsPerSlot, minLeadMinutes. Edited at `/admin/settings`.
 - `menuCategories/{id}`: name, order, visible, schedule, icon, coverImage.
 - `menuItems/{id}`: categoryId, name, description, price, imageUrl, tags, allergens, prepTime, available, visible, featured, order, optionGroupIds, stock, priceRules.
 - `optionGroups/{id}`: name, type, required, min, max, options.

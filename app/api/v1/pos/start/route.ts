@@ -5,10 +5,13 @@ import { error, handle, plain } from "@/lib/api";
 import { now } from "@/lib/server-utils";
 import { z } from "zod";
 import { refreshMenu } from "@/lib/menu-cache";
+import { findMember } from "@/lib/members";
 
 const body = z.object({
   reservationId: z.string().optional(),
   walkin: z.boolean().optional(),
+  /** A loyalty member ID read out by the customer. Points for this order go to that member. */
+  memberCode: z.string().max(12).optional(),
   /** Extra lines staff add at the counter. They are priced from the live menu, never from the browser. */
   items: z.array(z.object({ itemId: z.string().min(1), quantity: z.number().int().min(1).max(50) })).max(60).default([]),
 }).refine(v => v.reservationId || v.walkin, "reservationId or walkin is required");
@@ -23,7 +26,9 @@ export const POST = handle(async (request: Request) => {
   const staff = await requireUser(request, ["staff", "admin"]);
   const parsed = body.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return error("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Invalid request");
-  const { reservationId, items: extra } = parsed.data;
+  const { reservationId, items: extra, memberCode } = parsed.data;
+  const member = memberCode ? await findMember(memberCode) : null;
+  if (memberCode && !member) return error("MEMBER_NOT_FOUND", "No member has that ID", 404);
 
   try {
     const order = await adminDb.runTransaction(async tx => {
@@ -62,10 +67,13 @@ export const POST = handle(async (request: Request) => {
       const subtotal = Math.round(lines.reduce((sum, l) => sum + l.price * l.quantity, 0) * 100) / 100;
       const totals = { subtotal, tax: 0, total: subtotal };
       const orderRef = adminDb.collection("orders").doc();
-      const uid = reservation?.data()?.uid ?? null;
+      // A signed-in reservation already has an owner. Otherwise the member the staff entered gets the points.
+      const reservationUid = reservation?.data()?.uid ?? null;
+      const uid = reservationUid ?? member?.uid ?? null;
+      const linked = !reservationUid && member ? { memberCode: member.memberCode, linkedBy: "member-code" } : {};
       if (reservationRef) tx.update(reservationRef, { status: "arrived", codeUsedAt: now(), arrivedAt: now() });
-      tx.set(orderRef, { reservationId: reservationId ?? null, uid, source: reservationId ? "reservation" : "walkin", status: "active", paymentStatus: "unpaid", items: lines, totals, stockLines, startedBy: staff.uid, createdAt: now() });
-      return { id: orderRef.id, reservationId: reservationId ?? null, uid, source: reservationId ? "reservation" : "walkin", status: "active", paymentStatus: "unpaid", items: lines, totals };
+      tx.set(orderRef, { reservationId: reservationId ?? null, uid, source: reservationId ? "reservation" : "walkin", status: "active", paymentStatus: "unpaid", items: lines, totals, stockLines, startedBy: staff.uid, createdAt: now(), ...linked });
+      return { id: orderRef.id, reservationId: reservationId ?? null, uid, ...linked, source: reservationId ? "reservation" : "walkin", status: "active", paymentStatus: "unpaid", items: lines, totals };
     });
     refreshMenu();
     return Response.json({ data: order });

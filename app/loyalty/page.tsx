@@ -7,10 +7,23 @@ import { Confetti, CountUp, Empty, Gate, PageHeader, Spinner, StaggerInView, Ite
 import { useAuth, useToast } from "@/components/providers";
 import { niceDate } from "@/lib/format";
 import { Icon } from "@/components/icon";
+import { formatMemberCode } from "@/lib/member-code";
+import { weekdayNames } from "@/lib/loyalty";
+
+function rules(p: Program) {
+  if (!p.enabled) return "The points program is paused right now.";
+  const parts = [`You earn 1 point for every ₱${p.pesosPerPoint} you pay in cash at the counter.`];
+  if (p.minSpend > 0) parts.push(`Orders under ₱${p.minSpend} don't earn points.`);
+  if (p.bonusDays.length) parts.push(`${p.bonusMultiplier}x points on ${p.bonusDays.map(d => weekdayNames[d]).join(", ")}.`);
+  if (p.maxPointsPerOrder > 0) parts.push(`Up to ${p.maxPointsPerOrder} points per order.`);
+  return parts.join(" ");
+}
+const txLabel = (t: Tx) => t.type === "redeem" ? `Redeemed ${t.rewardName ?? "a reward"}` : t.type === "adjust" ? `Adjusted by the cafe${t.reason ? `: ${t.reason}` : ""}` : t.type === "bonus" ? (t.reason ?? "Bonus points") : "Points earned";
 
 type Reward = { id: string; name: string; points: number };
-type Tx = { type: string; points: number; balanceAfter: number; rewardName?: string; createdAt?: string };
-type Loyalty = { points: number; pesosPerPoint: number; rewards: Reward[]; transactions: Tx[] };
+type Tx = { type: string; points: number; balanceAfter: number; rewardName?: string; reason?: string; createdAt?: string };
+type Program = { enabled: boolean; pesosPerPoint: number; minSpend: number; bonusDays: number[]; bonusMultiplier: number; maxPointsPerOrder: number };
+type Loyalty = { points: number; memberCode: string; pesosPerPoint: number; program: Program; rewards: Reward[]; transactions: Tx[] };
 
 function Ring({ value }: { value: number }) {
   const r = 34, c = 2 * Math.PI * r;
@@ -75,8 +88,19 @@ function Inner() {
           {data && <div className="flex items-center gap-4"><div className="relative"><Ring value={pct} /><span className="absolute inset-0 grid place-items-center text-xs font-bold">{Math.round(pct * 100)}%</span></div>
             <p className="max-w-[170px] text-sm text-orange-100">{next ? <>{next.points - points} pts to a <b>{next.name.toLowerCase()}</b></> : data.rewards.length ? "You can afford every reward!" : "No rewards yet"}</p></div>}
         </div>
-        {data && <p className="relative mt-6 border-t border-white/10 pt-4 text-xs text-coffee-300">You earn 1 point for every ₱{data.pesosPerPoint} you pay in cash while signed in at the counter.</p>}
+        {data && <p className="relative mt-6 border-t border-white/10 pt-4 text-xs text-coffee-300">{rules(data.program)}</p>}
       </motion.section>
+
+      {data?.memberCode && (
+        <section className="card mt-6 flex flex-wrap items-center justify-between gap-4 p-6" aria-label="Member ID">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-coffee-600">Your member ID</p>
+            <p className="mt-1 font-mono text-4xl font-black tracking-[0.25em] sm:text-5xl" aria-label={`Member ID ${data.memberCode.split("").join(" ")}`}>{formatMemberCode(data.memberCode)}</p>
+            <p className="mt-2 max-w-md text-sm text-coffee-700">Ordering without a reservation? Tell the cashier this ID and your points go straight to your account.</p>
+          </div>
+          <button type="button" className="btn-ghost" onClick={async () => { try { await navigator.clipboard.writeText(data.memberCode); toast("Member ID copied", "info"); } catch { /* ignore */ } }}><Icon name="copy" className="h-4 w-4" /> Copy ID</button>
+        </section>
+      )}
 
       <section className="mt-8">
         <h2 className="font-display text-2xl font-bold">Rewards</h2>
@@ -106,8 +130,8 @@ function Inner() {
           {data && !data.transactions.length && <Empty icon="receipt" title="No activity yet">Pay cash at the counter while signed in, and your points show up here.</Empty>}
           {data?.transactions.map((t, i) => (
             <motion.div key={i} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }} className="card flex items-center gap-4 !rounded-2xl p-4">
-              <span className={`grid h-11 w-11 place-items-center rounded-full text-lg ${t.points < 0 ? "bg-red-50" : "bg-green-50"}`}><Icon name={t.points < 0 ? "gift" : "coffee"} className="h-5 w-5" /></span>
-              <div className="flex-1"><p className="font-bold">{t.type === "redeem" ? `Redeemed ${t.rewardName ?? "a reward"}` : "Points earned"}</p><p className="text-xs text-coffee-500">{niceDate(t.createdAt)}</p></div>
+              <span className={`grid h-11 w-11 place-items-center rounded-full text-lg ${t.points < 0 ? "bg-red-50" : "bg-green-50"}`}><Icon name={t.type === "redeem" ? "gift" : t.type === "adjust" || t.type === "bonus" ? "sparkles" : "coffee"} className="h-5 w-5" /></span>
+              <div className="flex-1"><p className="font-bold">{txLabel(t)}</p><p className="text-xs text-coffee-500">{niceDate(t.createdAt)}</p></div>
               <div className="text-right"><p className={`font-display text-lg font-bold tabular-nums ${t.points < 0 ? "text-red-600" : "text-green-700"}`}>{t.points > 0 ? "+" : ""}{t.points}</p><p className="text-xs text-coffee-500">{t.balanceAfter} left</p></div>
             </motion.div>
           ))}

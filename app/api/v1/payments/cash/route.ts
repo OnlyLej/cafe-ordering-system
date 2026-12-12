@@ -3,6 +3,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { requireUser } from "@/lib/auth";
 import { error, handle } from "@/lib/api";
 import { now } from "@/lib/server-utils";
+import { computePoints, normalizeProgram } from "@/lib/loyalty";
 
 /** Marks a cash order paid and awards points exactly once, inside a Firestore transaction. */
 export const POST = handle(async (request: Request) => {
@@ -25,16 +26,15 @@ export const POST = handle(async (request: Request) => {
       let userRef = null as FirebaseFirestore.DocumentReference | null;
       let balance = 0;
       if (order.uid) {
-        const settings = await tx.get(adminDb.collection("settings").doc("general"));
-        const pesosPerPoint = Math.max(Number(settings.data()?.pointsPerPeso ?? 10), 1);
-        points = Math.floor(total / pesosPerPoint);
+        const [programSnap, generalSnap] = await Promise.all([tx.get(adminDb.collection("settings").doc("loyalty")), tx.get(adminDb.collection("settings").doc("general"))]);
+        points = computePoints(total, normalizeProgram(programSnap.data(), generalSnap.data()?.pointsPerPeso));
         if (points > 0) { userRef = adminDb.collection("users").doc(String(order.uid)); balance = Number((await tx.get(userRef)).data()?.points ?? 0) + points; }
       }
       if (userRef) {
         tx.set(userRef, { points: balance }, { merge: true });
         tx.set(adminDb.collection("loyaltyTransactions").doc(), { uid: order.uid, orderId: body.orderId, type: "earn", points, balanceAfter: balance, staffId: staff.uid, createdAt: now() });
       }
-      tx.update(orderRef, { paymentStatus: "paid", paidBy: staff.uid, paidAt: now(), tendered, change, pointsAwarded: points > 0 });
+      tx.update(orderRef, { paymentStatus: "paid", paidBy: staff.uid, paidAt: now(), tendered, change, pointsAwarded: points > 0, pointsEarned: points });
       return { total, tendered, change, points, alreadyPaid: false };
     });
     return Response.json({ data: { orderId: body.orderId, ...result } });

@@ -89,6 +89,9 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     return body.data as T;
   }, []);
 
+  // Makes sure the member ID exists, so staff can look it up at the counter even if the customer never opens the rewards page.
+  useEffect(() => { if (user) void call("/loyalty/member").catch(() => {}); }, [user, call]);
+
   const value = useMemo<AuthState>(() => ({ user, role, loading, configured, isStaff: role === "staff" || role === "admin", isAdmin: role === "admin", signIn, signOut, reauth, call }), [user, role, loading, configured, signIn, signOut, reauth, call]);
 
   return (

@@ -6,12 +6,11 @@ import { rateLimit } from "@/lib/rate-limit";
 import { reservationSchema } from "@/lib/validation";
 import { now, CODE_CHARS } from "@/lib/server-utils";
 import { slotInstant } from "@/lib/time";
+import { getGeneral } from "@/lib/settings";
 import crypto from "node:crypto";
 
 const makeCode = () => Array.from({ length: 6 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join("");
-const SEATS_PER_SLOT = 50;
 const ACTIVE = ["pending", "confirmed", "arrived"];
-const MIN_LEAD_MINUTES = 30;
 const ip = (r: Request) => r.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "guest";
 
 async function verifyTurnstile(token: string, remoteIp: string | null) {
@@ -34,11 +33,13 @@ export const POST = handle(async (request: Request) => {
     if (!(await verifyTurnstile(token, ip(request)))) return error("CAPTCHA_FAILED", "Please complete the captcha", 400);
   }
   delete raw.turnstileToken;
+  const general = await getGeneral();
+  if (!general.reservationsOpen) return error("RESERVATIONS_CLOSED", "Online reservations are paused right now. Please visit or call us.", 409);
   const parsed = reservationSchema.safeParse(raw);
   if (!parsed.success) return error("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Invalid reservation fields");
   const body = parsed.data;
   const slot = slotInstant(body.date, body.time);
-  if (Number.isNaN(slot.getTime()) || slot.getTime() - MIN_LEAD_MINUTES * 60_000 <= Date.now()) return error("PAST_SLOT", "Pick a time at least 30 minutes from now", 400);
+  if (Number.isNaN(slot.getTime()) || slot.getTime() - general.minLeadMinutes * 60_000 <= Date.now()) return error("PAST_SLOT", `Pick a time at least ${general.minLeadMinutes} minutes from now`, 400);
 
   // Snapshot item names/prices server-side so the counter always sees real menu data.
   const preOrderItems: { itemId: string; name: string; quantity: number; options: string[] }[] = [];
@@ -54,7 +55,7 @@ export const POST = handle(async (request: Request) => {
     const created = await adminDb.runTransaction(async tx => {
       const sameSlot = await tx.get(adminDb.collection("reservations").where("date", "==", body.date).where("time", "==", body.time));
       const seats = sameSlot.docs.reduce((sum, doc) => ACTIVE.includes(String(doc.data().status)) ? sum + Number(doc.data().partySize ?? 0) : sum, 0);
-      if (seats + body.partySize > SEATS_PER_SLOT) throw new Error("SLOT_FULL");
+      if (seats + body.partySize > general.seatsPerSlot) throw new Error("SLOT_FULL");
       const code = makeCode();
       const ref = adminDb.collection("reservations").doc();
       tx.set(ref, { ...body, preOrderItems, status: "pending", guestToken, uid: user?.uid ?? null, code, codeUsedAt: null, createdAt: now() });

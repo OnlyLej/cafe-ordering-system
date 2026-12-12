@@ -4,6 +4,7 @@ import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 import Providers from "@/components/providers";
+import Announcement from "@/components/announcement";
 import Nav from "@/components/nav";
 import credits from "@/public/assets/photos/credits.json";
 
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="antialiased">
         <Providers>
           <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-4 focus:rounded-lg focus:bg-coffee-900 focus:px-4 focus:py-2 focus:text-white">Skip to content</a>
+          <Announcement />
           <Nav />
           <div id="main">{children}</div>
           <footer className="mt-24 bg-coffee-950 pb-28 text-coffee-200 md:pb-10">

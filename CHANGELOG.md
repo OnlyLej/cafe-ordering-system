@@ -23,3 +23,9 @@
 - Quality: ESLint, Vitest unit tests, GitHub Actions CI (typecheck, lint, test, build).
 - Performance: menu cached for 30s and cleared on every change, self-hosted fonts, cached lyrics/search/now-playing, immutable cache for menu photos.
 - Accessibility: reduced-motion support, larger touch targets, labelled icon buttons, status regions, Escape closes dialogs, safe-area padding on phones, staff phone tab bar reaches POS, Kitchen and Admin.
+
+## 1.3.0 - Member IDs, editable loyalty, owner settings
+- Every customer gets a short member ID (shown on the Rewards page). Staff type it at the POS so walk-in orders, and reservations made without signing in, earn points for the right person.
+- The loyalty program is editable at `/admin/loyalty`: pesos per point, minimum order, rounding, bonus days with a multiplier, per-order cap, welcome bonus, rewards, and manual point adjustments with a reason.
+- New `/admin/settings`: cafe name, announcement banner, reservations on/off, seats per slot, minimum booking lead time, and staff management by email (no command line needed).
+- Points history now labels adjustments and bonuses.

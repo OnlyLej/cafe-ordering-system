@@ -14,7 +14,7 @@ import { Icon } from "@/components/icon";
 
 type Form = { date: string; time: string; name: string; phone: string; partySize: number; notes: string };
 type Errors = Partial<Record<keyof Form | "captcha", string>>;
-const LEAD = 30;
+const DEFAULT_LEAD = 30;
 const SLOTS = Array.from({ length: 26 }, (_, i) => `${String(7 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 const GROUPS: [string, string[]][] = [["Morning", SLOTS.filter(s => s < "12:00")], ["Afternoon", SLOTS.filter(s => s >= "12:00" && s < "17:00")], ["Evening", SLOTS.filter(s => s >= "17:00")]];
 
@@ -38,6 +38,8 @@ export default function ReservePage() {
   const [success, setSuccess] = useState<{ code: string; date: string; time: string } | null>(null);
   const [fire, setFire] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [lead, setLead] = useState(DEFAULT_LEAD);
+  const [closed, setClosed] = useState(false);
   const locked = useRef(false);
   const days = useMemo(() => nextDays(14), []);
 
@@ -48,11 +50,15 @@ export default function ReservePage() {
     }).catch(() => setMenuError("Menu is unavailable, but you can still reserve a table."));
   }, []);
 
+  useEffect(() => {
+    fetch("/api/v1/settings/public").then(r => r.json()).then(b => { if (typeof b.data?.minLeadMinutes === "number") setLead(b.data.minLeadMinutes); setClosed(b.data?.reservationsOpen === false); }).catch(() => {});
+  }, []);
+
   // Prefill the name for signed-in guests (never overwrites what they typed).
   useEffect(() => { if (user?.displayName) setForm(f => f.name ? f : { ...f, name: user.displayName! }); }, [user]);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setForm(f => ({ ...f, [k]: v })); setErrors(e => ({ ...e, [k]: undefined })); };
-  const slotOff = useCallback((slot: string) => form.date === todayManila() && toMinutes(slot) <= manilaMinutesNow() + LEAD, [form.date]);
+  const slotOff = useCallback((slot: string) => form.date === todayManila() && toMinutes(slot) <= manilaMinutesNow() + lead, [form.date, lead]);
 
   // If the chosen time becomes unavailable (switching to today), clear it.
   useEffect(() => { if (form.time && slotOff(form.time)) setForm(f => ({ ...f, time: "" })); }, [form.time, slotOff]);
@@ -105,6 +111,7 @@ export default function ReservePage() {
       {!user && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-coffee-900 px-5 py-4 text-sm text-coffee-100"><span className="flex items-center gap-2"><Icon name="star" className="h-4 w-4 shrink-0 text-ember-400" />Sign in before booking to earn loyalty points on this order and see it in your account.</span><button type="button" className="btn-ember btn-sm" onClick={() => void signIn()}>Sign in</button></motion.div>}
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+        {closed && <p role="alert" className="mb-6 flex items-start gap-3 rounded-2xl bg-amber-50 px-5 py-4 text-sm font-semibold text-amber-900"><Icon name="alert" className="mt-0.5 h-5 w-5" />Online reservations are paused right now. Please drop by the cafe or call us.</p>}
         <form onSubmit={submit} noValidate className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
           <section className="card p-6">
             <h2 className="flex items-center gap-3 font-display text-xl font-bold"><span className="grid h-8 w-8 place-items-center rounded-full bg-coffee-900 text-sm text-white">1</span>When are you coming?</h2>

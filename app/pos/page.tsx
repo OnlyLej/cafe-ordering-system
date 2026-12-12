@@ -8,9 +8,12 @@ import { Icon } from "@/components/icon";
 import { useAuth, useToast } from "@/components/providers";
 import { niceDate, niceTime, peso } from "@/lib/format";
 import { shortId } from "@/lib/orders";
+import { computePoints, type Program } from "@/lib/loyalty";
+import { formatMemberCode, normalizeMemberCode } from "@/lib/member-code";
 import type { MenuCategory, MenuItem, Order, Reservation } from "@/lib/types";
 
 type Paid = { total: number; tendered: number; change: number; points: number };
+type MemberInfo = { memberCode: string; name: string; points: number; program: Program };
 
 export default function PosPage() { return <Gate need="staff"><Pos /></Gate>; }
 
@@ -31,9 +34,14 @@ function Pos() {
   const [voiding, setVoiding] = useState(false);
   const [paid, setPaid] = useState<Paid>();
   const [fire, setFire] = useState(0);
+  const [member, setMember] = useState<MemberInfo | null>(null);
+  const [memberBusy, setMemberBusy] = useState(false);
+  const [cafeName, setCafeName] = useState("The Daily Grind");
 
   const loadMenu = useCallback(() => fetch("/api/v1/menu", { cache: "no-store" }).then(r => r.json()).then(b => setMenu(b.data)).catch(() => toast("Could not load the menu", "err")), [toast]);
   useEffect(() => { void loadMenu(); }, [loadMenu]);
+
+  useEffect(() => { fetch("/api/v1/settings/public").then(r => r.json()).then(b => b.data?.cafeName && setCafeName(b.data.cafeName)).catch(() => {}); }, []);
 
   // Look up automatically as soon as the 6th character is typed.
   useEffect(() => {
@@ -57,7 +65,8 @@ function Pos() {
     if (starting) return; setStarting(true);
     try {
       const items = extraLines.map(l => ({ itemId: l.item.id, quantity: l.q }));
-      const body = mode === "reservation" ? { reservationId: reservation!.id, items } : { walkin: true, items };
+      const memberCode = member && (mode === "walkin" || (reservation && !reservation.uid)) ? member.memberCode : undefined;
+      const body = mode === "reservation" ? { reservationId: reservation!.id, items, memberCode } : { walkin: true, items, memberCode };
       const o = await call<Order>("/pos/start", { method: "POST", body: JSON.stringify(body) });
       setOrder(o); setExtra({}); setTendered(""); setPaid(undefined);
       toast(`Order #${shortId(o.id)} sent to the kitchen`);
@@ -91,7 +100,50 @@ function Pos() {
     catch (e) { toast(e instanceof Error ? e.message : "Could not update the item", "err"); void loadMenu(); }
   }
 
-  function reset() { setOrder(undefined); setPaid(undefined); setReservation(undefined); setCode(""); setExtra({}); setTendered(""); }
+  /** Reads a member ID typed at the counter. Before an order starts it is remembered; on an open order it is linked right away. */
+  async function enterMemberCode(raw: string) {
+    const code = normalizeMemberCode(raw);
+    setMemberInput(code);
+    if (code.length !== 6) return;
+    setMemberBusy(true);
+    try {
+      if (order) {
+        const r = await call<MemberInfo>(`/orders/${order.id}/member`, { method: "POST", body: JSON.stringify({ memberCode: code }) });
+        setMember(r); setOrder(o => o && { ...o, uid: o.uid ?? "member", memberCode: r.memberCode, linkedBy: "member-code" });
+        toast(`Points on this order go to ${r.name}`);
+      } else setMember(await call<MemberInfo>(`/members/lookup?code=${code}`));
+      setMemberInput("");
+    } catch (e) { toast(e instanceof Error ? e.message : "Could not find that member", "err"); }
+    finally { setMemberBusy(false); }
+  }
+  async function removeMember() {
+    if (!order) { setMember(null); return; }
+    setMemberBusy(true);
+    try { await call(`/orders/${order.id}/member`, { method: "POST", body: JSON.stringify({ memberCode: null }) }); setMember(null); setOrder(o => o && { ...o, uid: undefined, memberCode: undefined, linkedBy: undefined }); }
+    catch (e) { toast(e instanceof Error ? e.message : "Could not remove the member", "err"); }
+    finally { setMemberBusy(false); }
+  }
+
+  function reset() { setMember(null); setMemberInput(""); setOrder(undefined); setPaid(undefined); setReservation(undefined); setCode(""); setExtra({}); setTendered(""); }
+  const [memberInput, setMemberInput] = useState("");
+  const memberBox = (
+    <div className="mt-5">
+      <label htmlFor="member-id" className="block text-sm font-bold">Loyalty member ID <span className="font-normal text-coffee-500">(optional)</span></label>
+      {member ? (
+        <div className="mt-1.5 flex items-center gap-3 rounded-2xl bg-green-50 px-4 py-3">
+          <Icon name="star" className="h-5 w-5 shrink-0 text-green-700" />
+          <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-green-900">{member.name} · {formatMemberCode(member.memberCode)}</p><p className="text-xs text-green-800">{member.points} pts{order && total > 0 ? ` · earns ${computePoints(total, member.program)} on this order` : ""}</p></div>
+          <button type="button" disabled={memberBusy} className="min-h-10 rounded-lg px-3 text-xs font-bold text-green-900 underline" onClick={() => void removeMember()}>Remove</button>
+        </div>
+      ) : (
+        <div className="relative mt-1.5">
+          <input id="member-id" value={memberInput} onChange={e => void enterMemberCode(e.target.value)} placeholder="K7T 4QD" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="input !h-12 text-center font-mono !text-xl font-black uppercase tracking-[0.3em]" />
+          {memberBusy && <span className="absolute right-4 top-1/2 -translate-y-1/2 text-ember-600"><Spinner className="h-4 w-4" /></span>}
+        </div>
+      )}
+      {!member && <p className="mt-1.5 text-xs text-coffee-600">The customer finds it on their Rewards page. Points for this order go to that member.</p>}
+    </div>
+  );
   const hasPre = (reservation?.preOrderItems?.length ?? 0) > 0;
   const canStart = mode === "walkin" ? extraLines.length > 0 : !!reservation && ["pending", "confirmed", "arrived"].includes(reservation.status) && (hasPre || extraLines.length > 0);
 
@@ -157,6 +209,8 @@ function Pos() {
             </AnimatePresence>
           </div>
 
+          {!order && (mode === "walkin" || (reservation && !reservation.uid)) && memberBox}
+
           <button type="button" disabled={!canStart || starting} onClick={() => void start()} className="btn-ember mt-6 w-full !py-4 text-base">{starting ? <Spinner /> : mode === "walkin" ? "Start walk-in order" : "Start order"}</button>
           {reservation && ["cancelled", "completed"].includes(reservation.status) && <p className="mt-2 text-center text-xs text-red-600" role="alert">This reservation is {reservation.status}.</p>}
         </section>
@@ -173,7 +227,7 @@ function Pos() {
               <div className="mt-5 grid grid-cols-2 gap-3"><button type="button" className="btn-ghost" onClick={() => window.print()}><Icon name="print" className="h-4 w-4" /> Receipt</button><button type="button" className="btn-primary" onClick={reset}>New order</button></div>
 
               <div className="print-area hidden text-left font-mono text-sm print:block">
-                <p className="text-center text-lg font-bold">The Daily Grind</p>
+                <p className="text-center text-lg font-bold">{cafeName}</p>
                 <p className="text-center">Order #{shortId(order.id)} · {new Date().toLocaleString("en-PH", { timeZone: "Asia/Manila" })}</p>
                 <hr className="my-2 border-black" />
                 {order.items.map((l, i) => <p key={i} className="flex justify-between"><span>{l.quantity} × {l.name}</span><span>{peso(l.price * l.quantity)}</span></p>)}
@@ -188,6 +242,7 @@ function Pos() {
             <div className="mt-4">
               <p className="text-xs text-coffee-600">Order <b className="font-mono text-sm">#{shortId(order.id)}</b>{order.reservationId ? " · reservation" : " · walk-in"}</p>
               <ul className="mt-3 divide-y divide-coffee-100 rounded-2xl border border-coffee-100">{order.items.map((l, i) => <li key={i} className="flex justify-between gap-3 px-4 py-2.5 text-sm"><span>{l.quantity} × {l.name}</span><span className="tabular-nums text-coffee-700">{peso(l.price * l.quantity)}</span></li>)}</ul>
+              {!order.uid || order.linkedBy === "member-code" ? memberBox : <p className="mt-4 flex items-center gap-1.5 rounded-xl bg-green-50 px-3 py-2 text-xs font-semibold text-green-800"><Icon name="star" className="h-3.5 w-3.5" />Points go to the customer's account.</p>}
               <div className="mt-4 flex items-baseline justify-between"><span className="font-bold">Total</span><span className="font-display text-4xl font-extrabold tabular-nums">{peso(total)}</span></div>
               <div className="mt-4 flex flex-wrap gap-2">{quick.map(a => <button key={a} type="button" onClick={() => setTendered(String(a))} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold tabular-nums transition active:scale-95 ${tend === a ? "border-coffee-900 bg-coffee-900 text-white" : "border-coffee-200 bg-white hover:border-ember-500"}`}>{peso(a)}</button>)}</div>
               <label className="sr-only" htmlFor="tendered">Cash tendered</label>
