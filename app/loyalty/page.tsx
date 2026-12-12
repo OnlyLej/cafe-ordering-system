@@ -67,7 +67,7 @@ function Inner() {
   const pct = next ? (points - prev) / (next.points - prev) : 1;
 
   return (
-    <main className="mx-auto max-w-4xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-4xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <Confetti fire={fire} />
       <PageHeader eyebrow="Loyalty card" title={<>Earn, then <span className="text-grad">redeem</span></>}>Every cash order earns points. Spend them on free drinks and pastries.</PageHeader>
       {error && <p className="mt-6 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error} <button className="underline" onClick={() => void load()}>Retry</button></p>}

@@ -17,3 +17,17 @@ The feature is reachable through `/api/v1`, has a consistent `{data}` or `{error
 
 ## Troubleshooting
 Check the server logs, Firebase authorized domains, exact environment variable names, and the returned API error code before changing code.
+
+## Music
+- **Playlist does not start**: connect Spotify, tick auto-fill, paste a playlist link, keep a staff device signed in, and look at the status line under the speaker controls (usually "No active speaker": open Spotify on the cafe device once).
+- **A new request waits behind an old song**: fixed; idle speakers now start the new song directly. If it still happens, the speaker was paused mid-song (a person paused it): press play.
+- **No lyrics**: not every song has lyrics; also check the CSP console reports.
+
+## Receipts
+Use Chrome/Edge, margins "None", headers/footers off, and match the paper width in Cafe settings.
+
+## Reservations
+"Closed that day": check Opening hours and Days off. Slots missing for today: they must be at least the lead time ahead.
+
+## Help center shows nothing
+The Markdown files in `docs/` must ship with the deployment. `next.config.ts` includes them via `outputFileTracingIncludes`.

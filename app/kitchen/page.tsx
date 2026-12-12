@@ -64,7 +64,7 @@ function Kitchen() {
   ];
 
   return (
-    <main className="mx-auto max-w-7xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <PageHeader eyebrow="Kitchen" title={<>Order <span className="text-grad">board</span></>} right={
         <div className="flex flex-wrap gap-2">
           <button type="button" aria-pressed={sound} className="btn-ghost" onClick={() => { setSound(s => !s); if (!sound) beep(); }}><Icon name={sound ? "volume" : "mute"} className="h-4 w-4" /> New order sound {sound ? "on" : "off"}</button>

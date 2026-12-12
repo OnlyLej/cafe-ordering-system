@@ -6,6 +6,8 @@ import { motion, useScroll, useTransform } from "framer-motion";
 import { useRef } from "react";
 import { CountUp, Magnetic, Reveal, SteamCup, StaggerInView, Item, itemVariant, Tilt, Equalizer } from "@/components/ui";
 import { Icon, type IconName } from "@/components/icon";
+import HoursBadge from "@/components/hours-badge";
+import { useSettings } from "@/components/use-settings";
 
 const features = [
   { href: "/menu", icon: "cake", title: "Live menu", body: "See what's fresh right now, with sold-out items marked so you never get let down at the counter.", tone: "from-amber-100 to-orange-50" },
@@ -17,6 +19,9 @@ const marquee = ["Espresso", "Flat white", "Cafe latte", "Cold brew", "Butter cr
 const steps = [["Reserve", "Choose a time and pre-order online."], ["Arrive", "Tell us your code at the counter."], ["Sip", "Pay cash, earn points, request a song."]];
 
 export default function Home() {
+  const { settings } = useSettings();
+  const shown = features.filter(f => settings.features.songs || f.href !== "/songs");
+  const openDays = settings.hours.filter(d => d.open).length;
   const hero = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: hero, offset: ["start start", "end start"] });
   const imgY = useTransform(scrollYProgress, [0, 1], ["0%", "22%"]);
@@ -37,8 +42,7 @@ export default function Home() {
         <motion.div style={{ y: textY, opacity: fade }} className="relative mx-auto grid w-full max-w-7xl items-center gap-10 px-5 pb-16 pt-36 lg:grid-cols-[1.3fr_1fr]">
           <div>
             <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-[0.2em] text-orange-200 backdrop-blur">
-              <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-green-400" /></span>
-              Open daily · 7:00–20:00 · Manila
+              <HoursBadge />
             </motion.p>
             <h1 className="mt-6 font-display text-5xl font-extrabold leading-[1.02] tracking-tight sm:text-7xl lg:text-8xl">
               {["Coffee", "worth"].map((w, i) => <motion.span key={w} initial={{ opacity: 0, y: 50, rotate: 3 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ delay: 0.1 + i * 0.12, duration: 0.8, ease: [0.22, 1, 0.36, 1] }} className="mr-4 inline-block">{w}</motion.span>)}
@@ -71,7 +75,7 @@ export default function Home() {
       <section className="mx-auto max-w-7xl px-5 py-24">
         <Reveal><p className="eyebrow">Everything in one place</p><h2 className="mt-2 max-w-2xl font-display text-4xl font-bold sm:text-5xl">Skip the line. <span className="text-grad">Keep the vibe.</span></h2></Reveal>
         <StaggerInView className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {features.map(f => (
+          {shown.map(f => (
             <Item key={f.href} variants={itemVariant}>
               <Tilt className="h-full rounded-3xl">
                 <Link href={f.href} className={`group flex h-full flex-col rounded-3xl border border-coffee-100 bg-gradient-to-br ${f.tone} p-6 shadow-soft transition-shadow hover:shadow-lift`}>
@@ -100,8 +104,8 @@ export default function Home() {
               ))}
             </ol>
             <dl className="mt-12 grid grid-cols-3 gap-4 text-center">
-              {[[13, "hrs open daily", ""], [100, "pts = a free drink", ""], [30, "min booking lead", ""]].map(([n, l]) => (
-                <div key={l as string} className="rounded-2xl bg-white/5 p-4"><dd className="font-display text-3xl font-bold text-orange-300"><CountUp value={n as number} /></dd><dt className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-coffee-300">{l as string}</dt></div>
+              {[[openDays, "days open a week", ""], [100, "pts = a free drink", ""], [settings.minLeadMinutes, "min booking lead", ""]].map(([n, l]) => (
+                <div key={l as string} className="rounded-2xl bg-white/5 p-4"><dd className="font-display text-3xl font-bold text-orange-300"><CountUp key={n as number} value={n as number} /></dd><dt className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-coffee-300">{l as string}</dt></div>
               ))}
             </dl>
           </Reveal>

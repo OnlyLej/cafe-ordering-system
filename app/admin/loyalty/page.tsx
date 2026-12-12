@@ -84,10 +84,10 @@ function Loyalty() {
   const sample = program ? [100, 250, 500].map(total => ({ total, points: computePoints(total, program) })) : [];
 
   return (
-    <main className="mx-auto max-w-4xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-4xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <PageHeader eyebrow="Owner settings" title={<>Loyalty <span className="text-grad">program</span></>}>Set how points are earned, what rewards cost, and fix a member's balance. Changes apply from the next payment.</PageHeader>
 
-      <form onSubmit={saveProgram} className="card mt-8 p-6" aria-label="Points rules">
+      <form onSubmit={saveProgram} className="card mt-8 p-4 sm:p-6" aria-label="Points rules">
         <h2 className="font-display text-2xl font-bold">How points are earned</h2>
         {!program ? <div className="skeleton mt-4 h-40" /> : (
           <>
@@ -113,7 +113,7 @@ function Loyalty() {
         )}
       </form>
 
-      <section className="card mt-6 p-6" aria-label="Rewards">
+      <section className="card mt-6 p-4 sm:p-6" aria-label="Rewards">
         <h2 className="font-display text-2xl font-bold">Rewards</h2>
         <p className="mt-1 text-sm text-coffee-600">What customers can redeem. Hide a reward to pause it without losing it.</p>
         <div className="mt-4 space-y-2.5">
@@ -147,7 +147,7 @@ function Loyalty() {
         </form>
       </section>
 
-      <section className="card mt-6 p-6" aria-label="Member tools">
+      <section className="card mt-6 p-4 sm:p-6" aria-label="Member tools">
         <h2 className="font-display text-2xl font-bold">Member lookup</h2>
         <p className="mt-1 text-sm text-coffee-600">Type a member ID to see their balance and fix points by hand, for example after a mistake at the counter.</p>
         <div className="relative mt-4 max-w-xs"><input aria-label="Member ID" className="input !h-14 text-center font-mono !text-2xl font-black uppercase tracking-[0.3em]" placeholder="K7T 4QD" autoComplete="off" spellCheck={false} value={lookup} onChange={e => void findMember(e.target.value)} />{finding && <span className="absolute right-4 top-1/2 -translate-y-1/2 text-ember-600"><Spinner className="h-4 w-4" /></span>}</div>

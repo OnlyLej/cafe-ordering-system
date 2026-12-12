@@ -32,3 +32,6 @@ Vercel serves the website, route handlers run server-side, and Firebase credenti
 - Runtime Admin SDK failure: inspect Vercel Function Logs and check escaped private-key newlines.
 - Google login fails only in production: add the exact production hostname to Firebase Authorized domains.
 - Menu appears stale: confirm the publish route returned 200 and check the deployment points to the intended Firebase project.
+
+## Cron and secrets
+Add `CRON_SECRET` (any long random string) to the Vercel environment variables. `vercel.json` already schedules the daily cleanup. Hobby plans allow daily crons only; use an external pinger for the 1-minute music tick (see the Runbook).

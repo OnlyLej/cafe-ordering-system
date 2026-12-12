@@ -1,46 +1,23 @@
-# POS staff guide
+# POS and counter guide
 
-## Purpose
-Run reservation and walk-in orders from a tablet. This system accepts cash only.
+Short version of the [Staff manual](/docs?g=staff-manual) focused on the POS page.
 
-## Prerequisites
-- Staff Google account with Firebase custom claim `role: staff` or `role: admin`.
-- Menu seeded and item availability checked.
-- Cash drawer with starting float.
+## Start an order
+- **Reservation code**: type the code, review the booking and pre-order, add extras, **Start order**.
+- **Walk-in**: tap items, **Start walk-in order**.
+- Optional: table/name, kitchen note, discount (percent or peso with a reason), loyalty member ID.
 
-## Opening shift
-1. Open `/pos`.
-2. Click **Sign in with Google** and confirm the account is the staff account.
-3. Test a reservation lookup using a test code in a non-production environment.
-4. Check `/menu` for sold-out items and tell the bar team.
+## Pay
+Enter cash received (or a quick button), check the change, **Mark paid**. Points are awarded once, inside a database transaction, so double-clicking cannot award twice.
 
-## Reservation order
-1. Ask the customer for the six-character code shown in their reservation page.
-2. Enter it exactly; `O`, `0`, `I`, and `1` are never generated.
-3. Confirm customer name, date, time, and party size.
-4. Click **Start order**. This changes the reservation to arrived and creates the active order once.
-5. The server loads current menu prices and creates immutable item snapshots. A menu item that became unavailable is rejected before the order starts.
+## Totals
+`subtotal - discount + tax = total`. Tax is a single percentage set by the owner (default 0). The discount can never exceed the subtotal or the owner's maximum discount percent. Totals are always recomputed on the server.
 
-## Cash payment
-1. Confirm the order total shown by the server.
-2. Enter the amount physically received in the drawer.
-3. Click **Mark paid**.
-4. Read the returned change amount to the customer and count it back.
-5. Points are awarded only at this step, only for a linked Google account, and only once per order.
+## Receipts
+Printed from the browser. Paper width, header line, footer text, address and points lines are configured in Admin → Cafe settings → POS & receipts. Auto-print is optional.
 
-There is no card terminal or online payment step in this system.
-
-## Walk-ins
-Use `POST /api/v1/orders` with `source: "walkin"`, item IDs/prices from the POS, and optionally `uid` after member lookup. Keep the member attached before payment so points can be awarded.
-
-## Code failures
-- `CODE_NOT_FOUND`: re-enter the code; ask for the reservation page rather than guessing.
-- `INVALID_STATUS`: reservation is cancelled, already used, completed, or otherwise not startable.
-- `ITEM_UNAVAILABLE`: tell the customer the pre-order item sold out and use the current menu.
-- `SLOT_FULL`: do not override capacity without admin approval.
-
-## Expected result
-An order proceeds active → preparing → ready → served → completed, and cash payment records tendered amount, change, staff ID, and payment time.
-
-## Troubleshooting
-Refresh the token by signing out/in after a role change. Never edit Firestore manually to force payment; use the API so the loyalty ledger remains idempotent.
+## Corrections
+- Void an unpaid order (reason optional or required, per settings). Stock is returned.
+- Add/remove a discount on an unpaid order from the payment panel.
+- Resume any unpaid order from the **Unpaid orders** list.
+- Paid orders are final; the owner handles refunds outside the system.

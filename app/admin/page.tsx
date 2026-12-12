@@ -9,6 +9,7 @@ import { useAuth, useToast } from "@/components/providers";
 import { niceTime } from "@/lib/format";
 import { Icon, type IconName } from "@/components/icon";
 import SpeakerControls from "@/components/speaker-controls";
+import { useSettings } from "@/components/use-settings";
 import { parsePlaylistId } from "@/lib/playlist";
 import type { SongRequest, SongSettings } from "@/lib/types";
 
@@ -28,6 +29,8 @@ function Admin() {
   const [block, setBlock] = useState("");
   const [saving, setSaving] = useState(false);
   const [playlist, setPlaylist] = useState("");
+  const { settings: pub } = useSettings();
+  const songsOn = pub.features.songs;
 
   const loadAll = useCallback(async () => {
     const [o, q, s] = await Promise.allSettled([call<Overview>("/admin/overview"), call<Queue>("/admin/songs/queue"), call<SongSettings>("/admin/songs/settings")]);
@@ -74,7 +77,7 @@ function Admin() {
   ] : [];
 
   return (
-    <main className="mx-auto max-w-6xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <PageHeader eyebrow={isAdmin ? "Owner panel" : "Staff panel"} title={<>Admin <span className="text-grad">dashboard</span></>}>Today at a glance, plus the tools to run the counter, menu and music.</PageHeader>
 
       <Stagger className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -88,12 +91,12 @@ function Admin() {
       </Stagger>
 
       <Stagger className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {([["/pos", "card", "Counter & POS", "Start orders by code, ring up walk-ins, take cash."], ["/kitchen", "chef", "Kitchen board", "Move orders from new to preparing to ready."], ["/admin/menu", "cake", "Menu manager", "Edit items, photos, prices, stock and availability."], ...(isAdmin ? [["/admin/analytics", "chart", "Sales & orders", "Revenue, best sellers and busy hours."], ["/admin/loyalty", "star", "Loyalty program", "Points rules, rewards and member lookup."], ["/admin/settings", "settings", "Cafe settings", "Name, banner, reservations and your team."]] : []), ["/status", "monitor", "Customer screen", "The public order board for a counter TV."], ["/docs", "book", "Staff guide", "Runbooks and how-tos for the whole team."]] as [string, IconName, string, string][]).map(([href, icon, t, b]) => (
+        {([["/pos", "card", "Counter & POS", "Start orders by code, ring up walk-ins, take cash."], ["/kitchen", "chef", "Kitchen board", "Move orders from new to preparing to ready."], ["/admin/menu", "cake", "Menu manager", "Edit items, photos, prices, stock and availability."], ...(isAdmin ? [["/admin/analytics", "chart", "Sales & orders", "Revenue, best sellers and busy hours."], ["/admin/loyalty", "star", "Loyalty program", "Points rules, rewards and member lookup."], ["/admin/settings", "settings", "Cafe settings", "Hours, days off, features, POS, retention and your team."]] : []), ["/status", "monitor", "Customer screen", "The public order board for a counter TV."], ["/docs?g=staff-manual", "book", "Staff manual", "How to run a shift: POS, kitchen, reservations, music."]] as [string, IconName, string, string][]).map(([href, icon, t, b]) => (
           <Item key={href} variants={itemVariant}><Link href={href} className="card group flex h-full items-start gap-4 p-5 transition-shadow hover:shadow-lift"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-coffee-900 text-orange-100 transition group-hover:rotate-[-8deg] group-hover:scale-110"><Icon name={icon} className="h-6 w-6" /></span><div><p className="font-display text-lg font-bold">{t}</p><p className="mt-1 text-sm text-coffee-600">{b}</p></div></Link></Item>
         ))}
       </Stagger>
 
-      <section className="card mt-8 p-6">
+      <section className="card mt-8 p-4 sm:p-6">
         <h2 className="font-display text-2xl font-bold">Today's reservations</h2>
         <div className="mt-4 space-y-2">
           {!overview && <div className="skeleton h-14" />}
@@ -102,13 +105,15 @@ function Admin() {
         </div>
       </section>
 
-      <section className="card mt-6 p-6" aria-label="Speaker">
+      {!songsOn && <p className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl bg-amber-50 px-5 py-4 text-sm font-semibold text-amber-900"><Icon name="mute" className="h-5 w-5" />Song requests are switched off. {isAdmin ? <Link href="/admin/settings" className="underline">Turn them on in Cafe settings → Music</Link> : "Ask the owner to turn them on."}</p>}
+
+      <section className="card mt-6 p-4 sm:p-6" aria-label="Speaker" hidden={!songsOn}>
         <h2 className="font-display text-2xl font-bold">Speaker</h2>
         <p className="mt-1 text-sm text-coffee-600">Play, pause, skip and set the volume of the cafe speaker.</p>
         <div className="mt-4"><SpeakerControls /></div>
       </section>
 
-      <section className="card mt-6 p-6">
+      <section className="card mt-6 p-4 sm:p-6" hidden={!songsOn}>
         <div className="flex items-center justify-between"><h2 className="font-display text-2xl font-bold">Song requests</h2>{saving && <Spinner className="h-4 w-4 text-ember-600" />}</div>
         {!isAdmin && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Only the owner can change these settings. You can still approve and remove songs.</p>}
         {!settings ? <div className="skeleton mt-4 h-32" /> : (
@@ -159,7 +164,7 @@ function Admin() {
       </section>
 
       {mode === "manual" && (
-        <section className="card mt-6 p-6">
+        <section className="card mt-6 p-4 sm:p-6">
           <h2 className="font-display text-2xl font-bold">Waiting for approval</h2>
           <div className="mt-4 space-y-3">
             {queue && !queue.pending.length && <Empty icon="check" title="All caught up">No requests are waiting.</Empty>}
@@ -171,7 +176,7 @@ function Admin() {
         </section>
       )}
 
-      <section className="card mt-6 p-6">
+      <section className="card mt-6 p-4 sm:p-6">
         <h2 className="font-display text-2xl font-bold">Live queue</h2>
         <div className="mt-4 space-y-2">
           {queue && !queue.live.length && <Empty icon="playlist" title="The queue is empty" />}

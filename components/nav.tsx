@@ -7,6 +7,7 @@ import { motion, useScroll, useSpring } from "framer-motion";
 import AuthButton from "./auth-button";
 import { Icon, type IconName } from "./icon";
 import { useAuth } from "./providers";
+import { useSettings } from "./use-settings";
 
 type NavLink = [href: string, label: string, icon: IconName];
 
@@ -20,17 +21,21 @@ export default function Nav() {
   const { isStaff } = useAuth();
   const { scrollYProgress } = useScroll();
   const progress = useSpring(scrollYProgress, { stiffness: 140, damping: 30 });
-  const desktop = isStaff ? staffDesktop : customer;
-  const mobile = isStaff ? staffMobile : customer;
+  const { settings } = useSettings();
+  const songs = settings.features.songs;
+  const keep = (list: NavLink[]) => list.filter(([href]) => songs || href !== "/songs");
+  const desktop = keep(isStaff ? staffDesktop : customer);
+  const mobile = keep(isStaff ? staffMobile : customer);
+  const name = settings.cafeName;
   const active = (href: string) => path === href || path.startsWith(href + "/");
 
   return (
     <>
       <header className="sticky top-0 z-40 px-3 pt-3">
         <nav aria-label="Main" className="glass mx-auto flex max-w-7xl items-center justify-between rounded-2xl px-3 py-2 sm:px-4">
-          <Link href="/" aria-label="The Daily Grind, home" className="group flex items-center gap-2.5 font-display text-lg font-bold tracking-tight">
+          <Link href="/" aria-label={`${name}, home`} className="group flex items-center gap-2.5 font-display text-lg font-bold tracking-tight">
             <motion.span whileHover={{ rotate: -12, scale: 1.1 }} className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-coffee-800 to-coffee-950 text-orange-100 shadow-soft"><Icon name="coffee" className="h-5 w-5" /></motion.span>
-            <span className="hidden sm:inline">The Daily Grind</span>
+            <span className="hidden max-w-[16rem] truncate sm:inline">{name}</span>
           </Link>
           <div className="hidden items-center gap-1 md:flex">
             {desktop.map(([href, label]) => (

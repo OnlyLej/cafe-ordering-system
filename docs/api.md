@@ -60,3 +60,17 @@ There is no card, wallet, or online payment endpoint. The only payment transitio
 
 ## Troubleshooting
 `SLOT_FULL` means capacity was reached; `CODE_NOT_FOUND` means the code is wrong or not confirmed; `ITEM_UNAVAILABLE` means the menu changed before the order started; `INSUFFICIENT_CASH` means tendered cash is below the server total.
+
+## Added endpoints
+| Method and path | Who | Purpose |
+|---|---|---|
+| `GET /api/v1/settings/public` | anyone | Name, hours, days off, reservation rules, feature toggles, receipt text |
+| `PUT /api/v1/admin/settings` | owner | Save all cafe settings |
+| `GET/POST /api/v1/admin/maintenance` | owner | Last cleanup result / run cleanup now |
+| `PATCH /api/v1/orders/{id}/adjust` | staff | Discount, note, label on an unpaid order |
+| `PATCH /api/v1/orders/{id}` | staff | Status change; accepts `reason` when voiding |
+| `POST /api/v1/admin/songs/keepalive` | staff | Restart idle music (called by staff devices) |
+| `GET /api/v1/cron/cleanup` | cron | Daily retention job (`Authorization: Bearer CRON_SECRET`) |
+| `GET /api/v1/cron/tick` | cron | Optional 1-minute music keep-alive |
+
+`POST /api/v1/pos/start` also accepts `discount`, `note` and `label`. `POST /api/v1/songs/requests` returns `playback: "started" | "queued"`. Lyrics are no longer proxied by this API; the browser component fetches them.

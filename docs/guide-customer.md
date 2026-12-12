@@ -1,19 +1,19 @@
-# guide-customer
-## Purpose
-This guide documents the cafe ordering system for a safe, repeatable setup.
+# Customer guide
 
-## Prerequisites
-Node 20+, a Firebase project, and access to this repository. For admin actions, use an assigned Firebase custom claim.
+## Reserve a table
+1. Open **Reserve**, tap the date field and choose a day on the calendar. Crossed-out days are closed.
+2. Choose a time, party size, enter your name and phone. Optionally pre-order food and drinks.
+3. Press **Confirm reservation** (a short check pop-up may appear). Keep the 6-character code; tell it to the counter when you arrive. Signed-in guests also see it under **My account**.
+4. Pay cash at the counter. Cancel any time from **My account** before you arrive.
 
-## Steps
-1. Read `README.md` and copy `.env.example` to the correct environment file.
-2. Deploy `firestore.rules` and `firestore.indexes.json` before entering production data.
-3. Run `npm run typecheck` and `npm run build`.
-4. Test a guest reservation and an authenticated staff action in a non-production project.
-5. Record the result in the deployment checklist.
+## Rewards
+Sign in with Google, open **Rewards** to see your member ID. Give the ID at the counter to earn points on every order.
 
-## Expected result
-The feature is reachable through `/api/v1`, has a consistent `{data}` or `{error:{code,message}}` response, and does not require browser Firestore writes.
+## Music
+Open **Songs**, search, press **Add**. Your song plays in order (or right away if the room is quiet). You can remove your own songs. Lyrics scroll word by word under the player.
 
-## Troubleshooting
-Check the server logs, Firebase authorized domains, exact environment variable names, and the returned API error code before changing code.
+## Order status
+The **Order status** screen shows the numbers being prepared and ready.
+
+## Opening hours
+Shown in the footer and on the home page. Public holidays and closures appear as crossed-out dates when booking.

@@ -5,7 +5,8 @@ import { optionalUser } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { reservationSchema } from "@/lib/validation";
 import { now, CODE_CHARS } from "@/lib/server-utils";
-import { slotInstant } from "@/lib/time";
+import { slotInstant, todayManila } from "@/lib/time";
+import { dayOffFor, hoursFor, slotsFor } from "@/lib/hours";
 import { getGeneral } from "@/lib/settings";
 import crypto from "node:crypto";
 
@@ -38,12 +39,20 @@ export const POST = handle(async (request: Request) => {
   const parsed = reservationSchema.safeParse(raw);
   if (!parsed.success) return error("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Invalid reservation fields");
   const body = parsed.data;
+  if (body.partySize > general.maxPartySize) return error("PARTY_TOO_LARGE", `We take online bookings for up to ${general.maxPartySize} guests. Please call us for bigger groups.`, 400);
+  if (body.date < todayManila()) return error("PAST_SLOT", "That date has already passed", 400);
+  const lastDay = new Date(slotInstant(todayManila(), "00:00").getTime() + general.maxAdvanceDays * 86_400_000).toISOString();
+  if (slotInstant(body.date, "00:00").toISOString() > lastDay) return error("TOO_FAR", `You can book up to ${general.maxAdvanceDays} days ahead`, 400);
+  const off = dayOffFor(general, body.date);
+  if (off) return error("DAY_OFF", off.reason ? `We are closed that day (${off.reason}). Please pick another date.` : "We are closed that day. Please pick another date.", 409);
+  if (!hoursFor(general, body.date)) return error("CLOSED", "We are closed on that day of the week. Please pick another date.", 409);
+  if (!slotsFor(general, body.date).includes(body.time)) return error("OUTSIDE_HOURS", "That time is outside our opening hours", 400);
   const slot = slotInstant(body.date, body.time);
   if (Number.isNaN(slot.getTime()) || slot.getTime() - general.minLeadMinutes * 60_000 <= Date.now()) return error("PAST_SLOT", `Pick a time at least ${general.minLeadMinutes} minutes from now`, 400);
 
   // Snapshot item names/prices server-side so the counter always sees real menu data.
   const preOrderItems: { itemId: string; name: string; quantity: number; options: string[] }[] = [];
-  for (const line of body.preOrderItems ?? []) {
+  for (const line of general.preOrders ? body.preOrderItems ?? [] : []) {
     const snap = await adminDb.collection("menuItems").doc(line.itemId).get();
     if (!snap.exists || snap.data()?.visible === false || snap.data()?.available === false) return error("ITEM_UNAVAILABLE", "An item in your pre-order is no longer available", 409);
     preOrderItems.push({ itemId: line.itemId, name: String(snap.data()?.name ?? "Item"), quantity: line.quantity, options: line.options });

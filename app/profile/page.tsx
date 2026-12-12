@@ -95,7 +95,7 @@ function Inner() {
   const hasFinished = orders?.some(o => isDone(o.status)) ?? false;
 
   return (
-    <main className="mx-auto max-w-4xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-4xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <PageHeader eyebrow={role === "customer" ? "Your account" : `${role} account`} title={<>Hi, <span className="text-grad">{(user?.displayName ?? "friend").split(" ")[0]}</span></>}>Your reservation codes, orders, and rewards in one place.</PageHeader>
 
       {isStaff && (

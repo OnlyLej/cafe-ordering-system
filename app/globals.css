@@ -27,14 +27,14 @@ body::before {
   .card { @apply rounded-3xl border border-coffee-100/80 bg-white shadow-soft; }
   .eyebrow { @apply text-[11px] font-bold uppercase tracking-[0.24em] text-ember-600; }
   .h-page { @apply font-display text-4xl font-bold tracking-tight text-coffee-900 sm:text-5xl lg:text-6xl; }
-  .input { @apply h-12 w-full rounded-2xl border border-coffee-100 bg-coffee-50/70 px-4 text-sm text-coffee-900 placeholder:text-coffee-300 transition focus:border-ember-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-ember-500/15; }
+  .input { @apply h-12 w-full rounded-2xl border border-coffee-100 bg-coffee-50/70 px-4 text-base text-coffee-900 sm:text-sm placeholder:text-coffee-300 transition focus:border-ember-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-ember-500/15; }
   .input[aria-invalid="true"] { @apply border-red-400 bg-red-50/50 focus:ring-red-400/20; }
   .btn { @apply relative inline-flex select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-5 py-3 text-sm font-bold transition-all duration-200 active:scale-[.97] disabled:pointer-events-none disabled:opacity-45; }
   .btn-primary { @apply btn bg-coffee-900 text-white shadow-soft hover:bg-coffee-800 hover:shadow-lift; }
   .btn-ember { @apply btn bg-gradient-to-br from-ember-400 to-ember-600 text-white shadow-glow hover:brightness-110; }
   .btn-ghost { @apply btn border border-coffee-200 bg-white/70 text-coffee-900 hover:border-coffee-400 hover:bg-white; }
   .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
-  .btn-sm { @apply rounded-xl px-3.5 py-2 text-xs; }
+  .btn-sm { @apply min-h-10 rounded-xl px-3.5 py-2 text-xs; }
   .chip { @apply inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold; }
 }
 
@@ -92,15 +92,29 @@ body::before {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
-/* Receipts: print only the receipt block, never the page around it */
+/* Receipts. The receipt lives in <body> as #receipt-root. On screen it is invisible; when printing, everything else is removed from layout
+   (not just hidden), so the printer gets a single slip of exactly the paper width with no blank pages around it. */
+#receipt-root { display: none; }
 @media print {
-  body * { visibility: hidden; }
-  body::before { display: none; }
-  .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; inset: 0 auto auto 0; width: 80mm; padding: 4mm; color: #000; }
+  html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; height: auto !important; overflow: visible !important; }
+  body::before { display: none !important; }
+  body > *:not(#receipt-root) { display: none !important; }
+  #receipt-root { display: block !important; color: #000; font-family: "Courier New", ui-monospace, monospace; font-size: 11.5px; line-height: 1.35; }
+  #receipt-root .receipt-paper { padding: 4mm 3.5mm 8mm; }
+  #receipt-root .receipt-title { text-align: center; font-size: 16px; font-weight: 800; letter-spacing: .02em; }
+  #receipt-root .receipt-center { text-align: center; }
+  #receipt-root .receipt-bold { font-weight: 800; margin: 2mm 0; }
+  #receipt-root .receipt-sub { padding-left: 3mm; font-size: 10px; }
+  #receipt-root hr { border: 0; border-top: 1px dashed #000; margin: 2mm 0; }
+  #receipt-root .receipt-line { break-inside: avoid; }
 }
 
 /* People who ask their device for less motion get it everywhere */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Synced lyrics (the <am-lyrics> web component fills this box and scrolls inside it) */
+.lyrics-host { height: 19rem; overflow: hidden; border-radius: 1.25rem; background: rgba(0,0,0,.28); }
+.lyrics-host am-lyrics { display: block; height: 100%; width: 100%; --lyplus-font-size-base: 26px; --am-lyrics-compact-font-size: 24px; --am-lyrics-wide-font-size: 34px; --am-lyrics-highlight-color: #fb923c; color: #fff; }
+@media (min-width: 640px) { .lyrics-host { height: 22rem; } }

@@ -7,9 +7,10 @@ import { error, handle, parse } from "@/lib/api";
 import { now } from "@/lib/server-utils";
 import { canTransition, FINISHED_STATUSES, normalizeStatus } from "@/lib/orders";
 import { refreshMenu } from "@/lib/menu-cache";
+import { getGeneral } from "@/lib/settings";
 
 type Ctx = { params: Promise<{ id: string }> };
-const body = z.object({ status: z.enum(["preparing", "ready", "completed", "cancelled"]) });
+const body = z.object({ status: z.enum(["preparing", "ready", "completed", "cancelled"]), reason: z.string().trim().max(80).optional() });
 
 /**
  * Staff move an order through the kitchen: preparing, ready, completed. An unpaid order can be voided,
@@ -18,7 +19,8 @@ const body = z.object({ status: z.enum(["preparing", "ready", "completed", "canc
 export const PATCH = handle(async (request: Request, { params }: Ctx) => {
   const staff = await requireUser(request, ["staff", "admin"]);
   const { id } = await params;
-  const { status } = parse(body, await request.json().catch(() => ({})));
+  const { status, reason } = parse(body, await request.json().catch(() => ({})));
+  if (status === "cancelled" && !reason && (await getGeneral()).pos.voidReasonRequired) return error("REASON_REQUIRED", "Please give a short reason for voiding", 400);
   const ref = adminDb.collection("orders").doc(id);
   try {
     await adminDb.runTransaction(async tx => {
@@ -31,7 +33,7 @@ export const PATCH = handle(async (request: Request, { params }: Ctx) => {
       if (status === "cancelled" && order.paymentStatus === "paid") throw new Error("PAID");
       const stockLines = (order.stockLines ?? []) as { itemId: string; quantity: number }[];
       if (status === "cancelled") for (const l of stockLines) tx.update(adminDb.collection("menuItems").doc(l.itemId), { stock: FieldValue.increment(l.quantity) });
-      tx.update(ref, { status, [`${status}At`]: now(), updatedBy: staff.uid });
+      tx.update(ref, { status, [`${status}At`]: now(), updatedBy: staff.uid, ...(status === "cancelled" && reason ? { voidReason: reason } : {}) });
       tx.set(adminDb.collection("auditLogs").doc(), { action: `order.${status}`, actorId: staff.uid, targetId: id, createdAt: now() });
     });
   } catch (e) {

@@ -46,3 +46,14 @@ Environment configuration is deploy-specific; menu, hours, tax, loyalty threshol
 
 ## Troubleshooting
 If Admin SDK initialization fails, check that `FIREBASE_PRIVATE_KEY` holds the full PEM (begin/end lines included). `lib/firebase-admin.ts` normalizes the value defensively: surrounding whitespace and matching wrapping quotes are stripped, literal `\n`/`\r\n` escapes become real newlines, and the result is trimmed. If browser Firebase fails, verify every `NEXT_PUBLIC_*` variable existed before the build.
+
+## Cafe settings stored in Firestore (`settings/general`)
+Edited in the admin UI, not in code. See the [Owner guide](/docs?g=guide-owner-admin) for what each does. Defaults live in `lib/general.ts`.
+
+Keys: `cafeName`, `tagline`, `address`, `phone`, `announcement`, `hours[7]` (0 = Sunday), `daysOff[]`, `reservationsOpen`, `seatsPerSlot`, `minLeadMinutes`, `maxAdvanceDays`, `maxPartySize`, `slotIntervalMinutes`, `lastSeatingMinutes`, `preOrders`, `features{songs,lyrics,explicitSongs,showRequesterNames}`, `pos{...}`, `retention{...}`, `customerScreen{...}`.
+
+## Extra environment variables
+| Variable | Purpose |
+|---|---|
+| `CRON_SECRET` | Protects `/api/v1/cron/cleanup` (Vercel Cron sends it automatically) and `/api/v1/cron/tick` (external pinger). |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Captcha. It only appears in a pop-up after pressing Add (songs) or Confirm (reservations). |

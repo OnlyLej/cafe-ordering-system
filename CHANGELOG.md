@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Opening hours per weekday and days off (single dates or ranges), enforced on the server and shown in the footer and home page.
+- Reservations use a calendar date picker; slots come from the hours; party size, lead time and booking window are settings.
+- Many settings are now toggles; new sections for reservations, music, POS and receipts, customer screen and data retention.
+- POS: discounts, tax, table label, kitchen note, void reason, resume unpaid orders; receipts print alone at 58/80 mm.
+- Music: a new request starts immediately when the speaker is idle; auto-fill playlist restarts when the speaker is idle (staff devices, song page or cron); finished songs are deleted; songs can be switched off.
+- Lyrics now use the open-source am-lyrics component; the home-made lyrics code and API were removed.
+- Turnstile appears in a pop-up only after pressing Add or Confirm.
+- Customer screen shows content only. Page transitions, animated switches, mobile spacing and 16 px inputs.
+- Reservations auto-delete after N days; old orders shrink to minimal records. Help center rebuilt with a staff manual and all guides.
+
+
 ## 1.0.0 - 2026-12-09
 - Added Next.js App Router scaffold, API-first menu and reservation flows, Firebase Admin integration, rules, indexes, seed data, OpenAPI, and deployment guides.
 

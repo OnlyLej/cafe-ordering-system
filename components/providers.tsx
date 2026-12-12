@@ -3,7 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, reauthenticateWithPopup, signInWithPopup, signOut as fbSignOut, type User } from "firebase/auth";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { getFirebaseAuth, googleProvider } from "@/lib/firebase";
 import type { Role } from "@/lib/types";
 import { Icon } from "./icon";
@@ -95,6 +95,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthState>(() => ({ user, role, loading, configured, isStaff: role === "staff" || role === "admin", isAdmin: role === "admin", signIn, signOut, reauth, call }), [user, role, loading, configured, signIn, signOut, reauth, call]);
 
   return (
+    <MotionConfig reducedMotion="user">
     <AuthCtx.Provider value={value}>
       <ToastCtx.Provider value={toast}>
         {children}
@@ -111,5 +112,6 @@ export default function Providers({ children }: { children: React.ReactNode }) {
         </div>
       </ToastCtx.Provider>
     </AuthCtx.Provider>
+    </MotionConfig>
   );
 }

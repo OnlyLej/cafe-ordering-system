@@ -7,6 +7,9 @@ const dev = process.env.NODE_ENV !== "production";
  * Content-Security-Policy. It ships in report-only mode first so a missed source shows up in the browser console
  * instead of breaking sign-in or payments. Set CSP_ENFORCE=1 once the console is quiet.
  */
+/** Hosts the <am-lyrics> component fetches lyrics from (see its README, "Sources"). */
+const LYRICS_HOSTS = ["https://lrc.red", "https://*.binimum.org", "https://lrclib.net", "https://api.spicylyrics.org", "https://*.workers.dev", "https://*.vercel.app", "https://*.supabase.co", "https://unison.boidu.dev", "https://unison.betterlyrics.org", "https://api.spotify.com"].join(" ");
+
 const csp = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -17,7 +20,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://challenges.cloudflare.com",
+  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://challenges.cloudflare.com " + LYRICS_HOSTS,
   "frame-src https://challenges.cloudflare.com https://*.firebaseapp.com https://accounts.google.com",
 ].join("; ");
 
@@ -34,6 +37,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The help center reads Markdown files at runtime; make sure they ship with the serverless bundle.
+  outputFileTracingIncludes: { "/docs": ["./docs/**/*"] },
   images: { remotePatterns: [{ protocol: "https", hostname: "images.unsplash.com" }] },
   async headers() {
     return [

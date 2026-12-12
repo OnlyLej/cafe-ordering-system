@@ -18,9 +18,9 @@ export const GET = handle(async (request: Request) => {
 /** Saves cafe settings. Other keys in the same document (like the old points setting) are left alone. */
 export const PUT = handle(async (request: Request) => {
   const admin = await requireUser(request, ["admin"]);
-  const body = parse(generalSettingsSchema, await request.json().catch(() => ({})));
+  const body = normalizeGeneral(parse(generalSettingsSchema, await request.json().catch(() => ({}))) as unknown as Record<string, unknown>);
   await adminDb.collection("settings").doc("general").set({ ...body, updatedAt: now(), updatedBy: admin.uid }, { merge: true });
   await adminDb.collection("auditLogs").add({ action: "settings.update", actorId: admin.uid, targetId: "general", createdAt: now() });
   refreshSettings();
-  return Response.json({ data: normalizeGeneral(body) });
+  return Response.json({ data: body });
 });

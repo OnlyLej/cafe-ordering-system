@@ -1,10 +1,10 @@
 // app/api/v1/settings/public/route.ts
 import { handle } from "@/lib/api";
 import { getGeneral } from "@/lib/settings";
+import { publicGeneral } from "@/lib/general";
 
-/** The few settings every visitor needs: cafe name, announcement banner, and whether reservations are open. */
+/** What every visitor needs: name, banner, opening hours, days off, reservation rules and which features are on. */
 export const GET = handle(async () => {
   const g = await getGeneral();
-  return Response.json({ data: { cafeName: g.cafeName, announcement: g.announcement.enabled ? g.announcement.text : "", reservationsOpen: g.reservationsOpen, minLeadMinutes: g.minLeadMinutes } },
-    { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120" } });
+  return Response.json({ data: publicGeneral(g) }, { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120" } });
 });

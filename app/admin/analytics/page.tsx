@@ -36,7 +36,7 @@ function Report() {
   const busiest = data ? data.hours.indexOf(Math.max(...data.hours)) : 0;
 
   return (
-    <main className="mx-auto max-w-6xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <PageHeader eyebrow="Owner report" title={<>Sales & <span className="text-grad">orders</span></>} right={
         <div role="group" aria-label="Date range" className="flex rounded-2xl bg-coffee-100 p-1">
           {RANGES.map(r => <button key={r} type="button" aria-pressed={days === r} onClick={() => setDays(r)} className={`min-h-10 rounded-xl px-4 text-sm font-bold ${days === r ? "bg-coffee-900 text-white" : "text-coffee-700"}`}>{r} days</button>)}
@@ -52,7 +52,7 @@ function Report() {
             <Stat icon="ban" label="Voided" value={String(data.totals.cancelled)} />
           </div>
 
-          <section className="card mt-6 p-6" aria-label="Revenue by day">
+          <section className="card mt-6 p-4 sm:p-6" aria-label="Revenue by day">
             <h2 className="font-display text-xl font-bold">Revenue per day</h2>
             {data.totals.orders === 0 ? <div className="mt-4"><Empty icon="chart" title="No sales in this range">Paid orders will show up here.</Empty></div> : (
               <>
@@ -71,7 +71,7 @@ function Report() {
           </section>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <section className="card p-6" aria-label="Best sellers">
+            <section className="card p-4 sm:p-6" aria-label="Best sellers">
               <h2 className="font-display text-xl font-bold">Best sellers</h2>
               {!data.topItems.length ? <p className="mt-4 text-sm text-coffee-600">No items sold yet.</p> : (
                 <ol className="mt-4 space-y-3">
@@ -82,7 +82,7 @@ function Report() {
               )}
             </section>
 
-            <section className="card p-6" aria-label="Busy hours">
+            <section className="card p-4 sm:p-6" aria-label="Busy hours">
               <h2 className="font-display text-xl font-bold">Busy hours</h2>
               {data.totals.orders > 0 && <p className="mt-1 text-sm text-coffee-600">Busiest around <b>{hourLabel(busiest)}</b>.</p>}
               <div className="mt-5 flex h-36 items-end gap-1" aria-hidden>

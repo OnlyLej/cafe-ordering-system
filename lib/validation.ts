@@ -8,7 +8,7 @@ export const orderSchema = z.object({ source: z.enum(["reservation", "walkin"]),
 
 /** A pre-order line: which item, how many, and the chosen option labels. */
 export const preOrderLineSchema = z.object({ itemId: z.string().min(1), quantity: z.number().int().min(1).max(50), options: z.array(z.string()).default([]) });
-export const reservationSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/).refine(t => t >= "07:00" && t <= "19:30", "We are open 7:00 to 20:00"), partySize: z.coerce.number().int().min(1).max(20), name: z.string().min(2).max(80), phone: z.string().min(7).max(30), notes: z.string().max(500).optional(), preOrderItems: z.array(preOrderLineSchema).optional() });
+export const reservationSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/), partySize: z.coerce.number().int().min(1).max(100), name: z.string().min(2).max(80), phone: z.string().min(7).max(30), notes: z.string().max(500).optional(), preOrderItems: z.array(preOrderLineSchema).optional() });
 
 /** One track request. Auto-queue is the default; a track waits for staff only when moderation is manual. */
 export const songRequestSchema = z.object({ orderId: z.string().min(1), trackId: z.string().min(1), title: z.string().min(1).max(200), artist: z.string().max(200).optional(), albumArt: z.string().url().optional(), durationMs: z.number().int().nonnegative().optional(), provider: z.enum(["deezer", "spotify", "youtube"]).default("spotify"), previewUrl: z.string().url().optional(), explicit: z.boolean().optional() });
@@ -26,10 +26,30 @@ export const programSchema = z.object({
 });
 export const rewardSchema = z.object({ name: z.string().trim().min(1).max(80), points: z.number().int().min(1).max(1_000_000), active: z.boolean().default(true) });
 export const adjustSchema = z.object({ memberCode: z.string().min(6).max(12), points: z.number().int().refine(n => n !== 0 && Math.abs(n) <= 100_000, "Enter a non-zero number up to 100,000"), reason: z.string().trim().min(3).max(120) });
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date");
 export const generalSettingsSchema = z.object({
   cafeName: z.string().trim().min(1).max(60),
+  tagline: z.string().trim().max(120).default(""),
+  address: z.string().trim().max(160).default(""),
+  phone: z.string().trim().max(40).default(""),
   announcement: z.object({ enabled: z.boolean(), text: z.string().trim().max(200) }),
+  hours: z.array(z.object({ open: z.boolean(), from: hhmm, to: hhmm }).refine(d => !d.open || d.to > d.from, "Closing time must be after opening time")).length(7),
+  daysOff: z.array(z.object({ id: z.string().max(40).optional(), date: ymd, endDate: ymd.optional(), reason: z.string().trim().max(80).optional() })).max(200),
   reservationsOpen: z.boolean(), seatsPerSlot: z.number().int().min(1).max(500), minLeadMinutes: z.number().int().min(0).max(1440),
+  maxAdvanceDays: z.number().int().min(1).max(365), maxPartySize: z.number().int().min(1).max(100),
+  slotIntervalMinutes: z.union([z.literal(15), z.literal(30), z.literal(60)]), lastSeatingMinutes: z.number().int().min(0).max(240), preOrders: z.boolean(),
+  features: z.object({ songs: z.boolean(), lyrics: z.boolean(), explicitSongs: z.boolean(), showRequesterNames: z.boolean() }),
+  pos: z.object({
+    taxPercent: z.number().min(0).max(50), discounts: z.boolean(), maxDiscountPercent: z.number().int().min(1).max(100), orderNotes: z.boolean(), voidReasonRequired: z.boolean(),
+    autoPrintReceipt: z.boolean(), receiptPaperMm: z.union([z.literal(58), z.literal(80)]), receiptHeader: z.string().trim().max(120), receiptFooter: z.string().trim().max(160),
+    receiptShowPoints: z.boolean(), receiptShowAddress: z.boolean(),
+  }),
+  retention: z.object({ reservationDays: z.number().int().min(0).max(3650), orderCompactDays: z.number().int().min(0).max(3650), orderDeleteDays: z.number().int().min(0).max(3650), songStaleHours: z.number().int().min(1).max(720) }),
+  customerScreen: z.object({ showNowPlaying: z.boolean(), showItemCount: z.boolean(), scale: z.enum(["normal", "large"]) }),
 });
 export const teamSchema = z.object({ email: z.string().trim().toLowerCase().email().max(200), role: z.enum(["staff", "customer"]) });
 export const memberLinkSchema = z.object({ memberCode: z.string().max(12).nullable() });
+
+/** A counter discount: a percent of the order or a fixed peso amount, with a short reason for the record. */
+export const discountSchema = z.object({ type: z.enum(["percent", "amount"]), value: z.number().positive().max(1_000_000), reason: z.string().trim().max(80).optional() });

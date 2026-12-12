@@ -2,12 +2,15 @@
 import { error, handle } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { appAccessToken } from "@/lib/spotify";
+import { getGeneral } from "@/lib/settings";
 
 type SpotifyTrack = { id: string; name: string; duration_ms: number; explicit: boolean; artists: { name: string }[]; album: { images?: { url: string }[] } };
 
 const cache = new Map<string, { exp: number; data: unknown[] }>();
 
 export const GET = handle(async (request: Request) => {
+  const general = await getGeneral();
+  if (!general.features.songs) return error("SONGS_OFF", "Song requests are switched off right now.", 403);
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "anon";
   if (!(await rateLimit(`search:${ip}`, 40, 60_000))) return error("RATE_LIMITED", "Slow down a little", 429);
   const q = new URL(request.url).searchParams.get("q")?.trim();
@@ -15,7 +18,8 @@ export const GET = handle(async (request: Request) => {
 
   const key = q.toLowerCase();
   const hit = cache.get(key);
-  if (hit && hit.exp > Date.now()) return Response.json({ data: hit.data });
+  const visible = (rows: unknown[]) => (general.features.explicitSongs ? rows : (rows as { explicit: boolean }[]).filter(t => !t.explicit));
+  if (hit && hit.exp > Date.now()) return Response.json({ data: visible(hit.data) });
 
   const token = await appAccessToken();
   const r = await fetch(`https://api.spotify.com/v1/search?type=track&limit=10&q=${encodeURIComponent(q)}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
@@ -28,5 +32,5 @@ export const GET = handle(async (request: Request) => {
   }));
   if (cache.size >= 200) cache.delete(cache.keys().next().value as string);
   cache.set(key, { exp: Date.now() + 5 * 60_000, data });
-  return Response.json({ data });
+  return Response.json({ data: visible(data) });
 });

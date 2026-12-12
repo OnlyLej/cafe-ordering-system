@@ -33,3 +33,12 @@ Past orders retain immutable item snapshots.
 
 ## Troubleshooting
 Missing-index errors are fixed by deploying `firestore.indexes.json`.
+
+## Retention and minimal records
+- `songRequests`: deleted when finished, cancelled, rejected, or after `songStaleHours`.
+- `reservations`: deleted `reservationDays` after `date`.
+- `orders`: after `orderCompactDays` become `{ items[{name,price,quantity}], totals{total, discount?}, status, paymentStatus, uid, createdAt, paidAt, pointsEarned, compacted: true }`. Deleted after `orderDeleteDays` when set.
+- `auditLogs`: deleted after 90 days.
+- `settings/maintenance`: `lastRunAt`, `lastResult`, `ordersCompactedUpTo`.
+- `songSettings/nowPlaying`: the request currently on the speaker. `songSettings/player`: staff pause flag and last auto-play error.
+- New order fields: `discount`, `note`, `label`, `voidReason`, `totals.{subtotal,discount,tax,total}`.

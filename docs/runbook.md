@@ -17,3 +17,12 @@ The feature is reachable through `/api/v1`, has a consistent `{data}` or `{error
 
 ## Troubleshooting
 Check the server logs, Firebase authorized domains, exact environment variable names, and the returned API error code before changing code.
+
+## Keeping music alive with nobody on the site
+Staff devices signed in anywhere keep it alive. For fully unattended operation create a free job at cron-job.org that requests `GET https://YOUR-DOMAIN/api/v1/cron/tick` every minute with header `Authorization: Bearer <CRON_SECRET>`.
+
+## Daily cleanup
+`vercel.json` schedules `/api/v1/cron/cleanup` at 19:00 UTC (03:00 Manila). It also runs lazily from the staff dashboard and from **Clean up now**. Check `settings/maintenance` for the last result.
+
+## Content-Security-Policy and lyrics
+The lyrics component fetches from several lyric providers. Their hosts are in `next.config.ts` (`LYRICS_HOSTS`). Keep them when you set `CSP_ENFORCE=1`.

@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./icon";
 import { useAuth, useToast } from "./providers";
 
-type Player = { active: false } | { active: true; isPlaying: boolean; device: string; volume: number | null; canSetVolume: boolean };
+type Extra = { lastError?: string | null; pausedByStaff?: boolean };
+type Player = ({ active: false } | { active: true; isPlaying: boolean; device: string; volume: number | null; canSetVolume: boolean }) & Extra;
 
 /** Staff controls for the cafe speaker: previous, play or pause, skip, and volume. Rendered for staff only. */
 export default function SpeakerControls({ tone = "light" }: { tone?: "light" | "dark" }) {
@@ -63,7 +64,7 @@ export default function SpeakerControls({ tone = "light" }: { tone?: "light" | "
         <span className="w-9 text-right tabular-nums">{volume}</span>
       </label>
       <p className={`w-full text-xs ${dark ? "text-coffee-300" : "text-coffee-600"}`} role="status">
-        {error || (player?.active ? `${player.device}${player.canSetVolume ? "" : " (volume is set on the device)"}` : "No active speaker. Open Spotify on the cafe device and play a song.")}
+        {error || player?.lastError || (player?.active ? `${player.device}${player.canSetVolume ? "" : " (volume is set on the device)"}` : "No active speaker. Open Spotify on the cafe device and play a song.")}
       </p>
     </div>
   );

@@ -143,7 +143,7 @@ function Manager() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <PageHeader eyebrow="Menu manager" title={<>Catalog & <span className="text-grad">publish</span></>} right={isAdmin && (
         <div className="flex flex-wrap gap-2"><input ref={file} type="file" accept=".csv,text/csv" hidden onChange={e => e.target.files?.[0] && void importCsv(e.target.files[0])} /><button type="button" className="btn-ghost" onClick={() => file.current?.click()}><Icon name="upload" className="h-4 w-4" /> Import CSV</button><button type="button" className="btn-primary" onClick={() => void publish()} disabled={publishing}>{publishing ? <Spinner className="h-4 w-4" /> : "Publish menu"}</button><button type="button" className="btn-ember" onClick={() => setDraft(blank(cats[0]?.id))}><Icon name="plus" className="h-4 w-4" /> New item</button></div>
       )}>{isAdmin ? "Edit anything here. Changes show on the live menu right away." : "Staff can mark items sold out or back in stock. The owner edits everything else."}</PageHeader>

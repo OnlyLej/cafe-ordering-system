@@ -1,1 +1,5 @@
-{"framework":"nextjs","regions":["sin1"]}
+{
+  "framework": "nextjs",
+  "regions": ["sin1"],
+  "crons": [{ "path": "/api/v1/cron/cleanup", "schedule": "0 19 * * *" }]
+}

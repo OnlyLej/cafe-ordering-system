@@ -1,19 +1,18 @@
-# guide-songs-staff
-## Purpose
-This guide documents the cafe ordering system for a safe, repeatable setup.
+# Song moderation guide
 
-## Prerequisites
-Node 20+, a Firebase project, and access to this repository. For admin actions, use an assigned Firebase custom claim.
+## How requests flow
+1. A signed-in guest searches and presses **Add** (a short captcha pop-up appears only then, if Turnstile is configured).
+2. **Auto-play mode**: the song is sent to the speaker. If the speaker was idle (nothing playing, or parked on a finished song) it starts immediately; otherwise it joins the Spotify queue.
+3. **Approve first mode**: it waits under *Waiting for approval* until staff approve it.
+4. When the song finishes, its record is **deleted** from the database.
 
-## Steps
-1. Read `README.md` and copy `.env.example` to the correct environment file.
-2. Deploy `firestore.rules` and `firestore.indexes.json` before entering production data.
-3. Run `npm run typecheck` and `npm run build`.
-4. Test a guest reservation and an authenticated staff action in a non-production project.
-5. Record the result in the deployment checklist.
+## Staff tools
+- Speaker controls (previous / play-pause / skip / volume) on **Songs** and **Admin**.
+- **Remove** any queued song. Guests can remove their own.
+- Owner: moderation mode, songs per person, blocklist, auto-fill playlist, and the master **Song requests** switch (Cafe settings → Music) plus lyrics, explicit songs and requester-name toggles.
 
-## Expected result
-The feature is reachable through `/api/v1`, has a consistent `{data}` or `{error:{code,message}}` response, and does not require browser Firestore writes.
+## Keeping music going
+When the speaker goes idle the site starts the next request, or the auto-fill playlist. This is triggered by any open Songs page, any signed-in staff device (every 30 s) and, optionally, an external pinger (see the Runbook). If it does not start, the status line under the speaker controls shows why (most often "No active speaker").
 
-## Troubleshooting
-Check the server logs, Firebase authorized domains, exact environment variable names, and the returned API error code before changing code.
+## Lyrics
+Animated word-by-word lyrics come from the open-source `<am-lyrics>` component and appear under the now-playing card. Availability depends on the song.

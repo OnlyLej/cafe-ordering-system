@@ -11,6 +11,11 @@ import { shortId } from "@/lib/orders";
 import { computePoints, type Program } from "@/lib/loyalty";
 import { formatMemberCode, normalizeMemberCode } from "@/lib/member-code";
 import type { MenuCategory, MenuItem, Order, Reservation } from "@/lib/types";
+import { Receipt, printReceipt, type ReceiptData } from "@/components/receipt";
+import { useSettings } from "@/components/use-settings";
+import { type Discount } from "@/lib/pricing";
+
+const timeAgo = (iso?: string) => { const m = iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)) : 0; return m < 1 ? "just now" : `${m} min ago`; };
 
 type Paid = { total: number; tendered: number; change: number; points: number };
 type MemberInfo = { memberCode: string; name: string; points: number; program: Program };
@@ -36,12 +41,22 @@ function Pos() {
   const [fire, setFire] = useState(0);
   const [member, setMember] = useState<MemberInfo | null>(null);
   const [memberBusy, setMemberBusy] = useState(false);
-  const [cafeName, setCafeName] = useState("The Daily Grind");
+  const { settings } = useSettings();
+  const cafeName = settings.cafeName;
+  const [dType, setDType] = useState<"percent" | "amount">("percent");
+  const [dValue, setDValue] = useState("");
+  const [dReason, setDReason] = useState("");
+  const [note, setNote] = useState("");
+  const [label, setLabel] = useState("");
+  const [openOrders, setOpenOrders] = useState<Order[]>([]);
+  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const loadMenu = useCallback(() => fetch("/api/v1/menu", { cache: "no-store" }).then(r => r.json()).then(b => setMenu(b.data)).catch(() => toast("Could not load the menu", "err")), [toast]);
   useEffect(() => { void loadMenu(); }, [loadMenu]);
 
-  useEffect(() => { fetch("/api/v1/settings/public").then(r => r.json()).then(b => b.data?.cafeName && setCafeName(b.data.cafeName)).catch(() => {}); }, []);
+  const loadOpen = useCallback(async () => { try { setOpenOrders((await call<Order[]>("/admin/orders")).filter(o => o.paymentStatus !== "paid")); } catch { /* the list is a convenience */ } }, [call]);
+  useEffect(() => { void loadOpen(); }, [loadOpen]);
 
   // Look up automatically as soon as the 6th character is typed.
   useEffect(() => {
@@ -66,9 +81,11 @@ function Pos() {
     try {
       const items = extraLines.map(l => ({ itemId: l.item.id, quantity: l.q }));
       const memberCode = member && (mode === "walkin" || (reservation && !reservation.uid)) ? member.memberCode : undefined;
-      const body = mode === "reservation" ? { reservationId: reservation!.id, items, memberCode } : { walkin: true, items, memberCode };
+      const discount = settings.pos.discounts && Number(dValue) > 0 ? { type: dType, value: Number(dValue), reason: dReason || undefined } : undefined;
+      const extras = { discount, note: note || undefined, label: label || undefined };
+      const body = mode === "reservation" ? { reservationId: reservation!.id, items, memberCode, ...extras } : { walkin: true, items, memberCode, ...extras };
       const o = await call<Order>("/pos/start", { method: "POST", body: JSON.stringify(body) });
-      setOrder(o); setExtra({}); setTendered(""); setPaid(undefined);
+      setOrder(o); setExtra({}); setTendered(""); setPaid(undefined); void loadOpen();
       toast(`Order #${shortId(o.id)} sent to the kitchen`);
       void loadMenu();
     } catch (e) { toast(e instanceof Error ? e.message : "Could not start the order", "err"); }
@@ -77,7 +94,12 @@ function Pos() {
 
   async function pay() {
     if (!order || paying || tend < total) return; setPaying(true);
-    try { const r = await call<Paid>("/payments/cash", { method: "POST", body: JSON.stringify({ orderId: order.id, tendered: tend }) }); setPaid(r); setFire(f => f + 1); }
+    try {
+      const r = await call<Paid>("/payments/cash", { method: "POST", body: JSON.stringify({ orderId: order.id, tendered: tend }) });
+      setPaid(r); setFire(f => f + 1); void loadOpen();
+      setReceipt(buildReceipt(order, r));
+      if (settings.pos.autoPrintReceipt) printReceipt();
+    }
     catch (e) { toast(e instanceof Error ? e.message : "Payment failed", "err"); }
     finally { setPaying(false); }
   }
@@ -85,9 +107,11 @@ function Pos() {
   /** Voids an unpaid order so it leaves the kitchen board and any counted stock goes back. */
   async function voidOrder() {
     if (!order || voiding) return;
-    if (!confirm(`Void order #${shortId(order.id)}? It will be removed from the kitchen.`)) return;
+    let reason: string | undefined;
+    if (settings.pos.voidReasonRequired) { reason = window.prompt(`Why is order #${shortId(order.id)} being voided?`)?.trim(); if (!reason) return; }
+    else if (!confirm(`Void order #${shortId(order.id)}? It will be removed from the kitchen.`)) return;
     setVoiding(true);
-    try { await call(`/orders/${order.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }); toast("Order voided", "info"); reset(); void loadMenu(); }
+    try { await call(`/orders/${order.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled", reason }) }); toast("Order voided", "info"); reset(); void loadMenu(); void loadOpen(); }
     catch (e) { toast(e instanceof Error ? e.message : "Could not void the order", "err"); }
     finally { setVoiding(false); }
   }
@@ -124,7 +148,23 @@ function Pos() {
     finally { setMemberBusy(false); }
   }
 
-  function reset() { setMember(null); setMemberInput(""); setOrder(undefined); setPaid(undefined); setReservation(undefined); setCode(""); setExtra({}); setTendered(""); }
+  function buildReceipt(o: Order, r: Paid | null): ReceiptData {
+    const t = o.totals;
+    return { cafeName, header: settings.pos.receiptHeader, address: settings.pos.receiptShowAddress ? settings.address : "", phone: settings.pos.receiptShowAddress ? settings.phone : "", footer: settings.pos.receiptFooter, paperMm: settings.pos.receiptPaperMm,
+      orderNo: shortId(o.id), label: o.label, note: o.note, createdAt: o.createdAt, paidAt: new Date().toISOString(), lines: o.items.map(l => ({ name: l.name, quantity: l.quantity, price: l.price })),
+      totals: { subtotal: t.subtotal, discount: t.discount, tax: t.tax, total: t.total }, taxPercent: settings.pos.taxPercent, discountReason: o.discount?.reason,
+      tendered: r?.tendered, change: r?.change, points: settings.pos.receiptShowPoints ? r?.points : 0, memberName: member?.name, paid: Boolean(r) };
+  }
+  /** Brings an unpaid order back to the payment panel, e.g. after a refresh or a shift change. */
+  function resume(o: Order) { setOrder(o); setPaid(undefined); setReceipt(null); setTendered(""); setMember(null); toast(`Resumed order #${shortId(o.id)}`, "info"); }
+  async function applyAdjust(patch: { discount?: Discount | null; note?: string; label?: string }) {
+    if (!order || saving) return; setSaving(true);
+    try { const o = await call<Order>(`/orders/${order.id}/adjust`, { method: "PATCH", body: JSON.stringify(patch) }); setOrder(prev => prev && { ...prev, ...o }); toast("Order updated", "info"); }
+    catch (e) { toast(e instanceof Error ? e.message : "Could not update the order", "err"); }
+    finally { setSaving(false); }
+  }
+
+  function reset() { setReceipt(null); setDValue(""); setDReason(""); setNote(""); setLabel(""); setMember(null); setMemberInput(""); setOrder(undefined); setPaid(undefined); setReservation(undefined); setCode(""); setExtra({}); setTendered(""); }
   const [memberInput, setMemberInput] = useState("");
   const memberBox = (
     <div className="mt-5">
@@ -148,8 +188,9 @@ function Pos() {
   const canStart = mode === "walkin" ? extraLines.length > 0 : !!reservation && ["pending", "confirmed", "arrived"].includes(reservation.status) && (hasPre || extraLines.length > 0);
 
   return (
-    <main className="mx-auto max-w-7xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <Confetti fire={fire} />
+      <Receipt data={receipt} />
       <PageHeader eyebrow="Counter workflow" title={<>Point of <span className="text-grad">sale</span></>}>Look up a reservation or ring up a walk-in, then take cash. Orders go straight to the kitchen board.</PageHeader>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.25fr_1fr]">
@@ -211,38 +252,75 @@ function Pos() {
 
           {!order && (mode === "walkin" || (reservation && !reservation.uid)) && memberBox}
 
+          {!order && (
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-bold">Table / name <span className="font-normal text-coffee-500">(optional)</span><input className="input mt-1.5" maxLength={30} value={label} onChange={e => setLabel(e.target.value)} placeholder="Table 4, Takeaway…" /></label>
+              {settings.pos.orderNotes && <label className="block text-sm font-bold">Kitchen note <span className="font-normal text-coffee-500">(optional)</span><input className="input mt-1.5" maxLength={140} value={note} onChange={e => setNote(e.target.value)} placeholder="No ice, extra hot…" /></label>}
+              {settings.pos.discounts && (
+                <div className="sm:col-span-2">
+                  <p className="text-sm font-bold">Discount <span className="font-normal text-coffee-500">(optional)</span></p>
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    <div className="flex rounded-2xl bg-coffee-100 p-1">{(["percent", "amount"] as const).map(t => <button key={t} type="button" aria-pressed={dType === t} onClick={() => setDType(t)} className={`min-h-10 rounded-xl px-4 text-sm font-bold ${dType === t ? "bg-white shadow-soft" : "text-coffee-600"}`}>{t === "percent" ? "%" : "₱"}</button>)}</div>
+                    <input className="input !h-12 w-28 tabular-nums" type="number" inputMode="decimal" min="0" value={dValue} onChange={e => setDValue(e.target.value)} placeholder="0" aria-label="Discount value" />
+                    <input className="input !h-12 min-w-40 flex-1" maxLength={80} value={dReason} onChange={e => setDReason(e.target.value)} placeholder="Reason (senior, staff, promo)" aria-label="Discount reason" />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!order && settings.pos.taxPercent > 0 && <p className="mt-4 text-xs text-coffee-600">Tax of {settings.pos.taxPercent}% is added when the order starts.</p>}
           <button type="button" disabled={!canStart || starting} onClick={() => void start()} className="btn-ember mt-6 w-full !py-4 text-base">{starting ? <Spinner /> : mode === "walkin" ? "Start walk-in order" : "Start order"}</button>
           {reservation && ["cancelled", "completed"].includes(reservation.status) && <p className="mt-2 text-center text-xs text-red-600" role="alert">This reservation is {reservation.status}.</p>}
         </section>
 
         <section className="card h-fit p-6 lg:sticky lg:top-28" aria-label="Payment">
           <h2 className="font-display text-xl font-bold">Take cash</h2>
-          {!order ? <div className="mt-4"><Empty icon="cash" title="No open order">Start an order on the left, then take payment here.</Empty></div> : paid ? (
+          {!order ? (
+            <div className="mt-4 space-y-4">
+              <Empty icon="cash" title="No open order">Start an order on the left, then take payment here.</Empty>
+              {openOrders.length > 0 && (
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-coffee-600">Unpaid orders ({openOrders.length})</p>
+                  <ul className="mt-2 space-y-2">
+                    {openOrders.map(o => (
+                      <li key={o.id} className="flex items-center gap-3 rounded-2xl border border-coffee-100 bg-coffee-50/60 px-3 py-2.5">
+                        <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold"><span className="font-mono">#{shortId(o.id)}</span>{o.label ? ` · ${o.label}` : ""}</p><p className="text-xs text-coffee-600">{o.items.reduce((n, l) => n + l.quantity, 0)} items · {peso(o.totals.total)} · {timeAgo(o.createdAt)}</p></div>
+                        <button type="button" className="btn-primary btn-sm" onClick={() => resume(o)}>Take payment</button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : paid ? (
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="mt-4 text-center">
               <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-green-100 text-green-700"><Icon name="check" className="h-8 w-8" strokeWidth={3} /></div>
               <p className="mt-3 font-display text-2xl font-bold">Paid {peso(paid.total)}</p>
               <p className="mt-1 text-sm text-coffee-600">Call number <b className="font-mono text-lg">#{shortId(order.id)}</b>. It's on the kitchen board.</p>
               <div className="mt-4 rounded-2xl bg-coffee-900 py-5 text-white"><p className="text-[11px] font-bold uppercase tracking-[0.24em] text-orange-300">Give change</p><p className="font-display text-5xl font-extrabold tabular-nums"><CountUp value={paid.change} prefix="₱" decimals={2} duration={0.7} /></p></div>
               {paid.points > 0 && <p className="mt-3 flex items-center justify-center gap-1.5 text-sm font-bold text-green-700"><Icon name="star" className="h-4 w-4" />{paid.points} loyalty point{paid.points > 1 ? "s" : ""} awarded</p>}
-              <div className="mt-5 grid grid-cols-2 gap-3"><button type="button" className="btn-ghost" onClick={() => window.print()}><Icon name="print" className="h-4 w-4" /> Receipt</button><button type="button" className="btn-primary" onClick={reset}>New order</button></div>
+              <div className="mt-5 grid grid-cols-2 gap-3"><button type="button" className="btn-ghost" onClick={() => { setReceipt(buildReceipt(order, paid)); printReceipt(); }}><Icon name="print" className="h-4 w-4" /> Receipt</button><button type="button" className="btn-primary" onClick={reset}>New order</button></div>
 
-              <div className="print-area hidden text-left font-mono text-sm print:block">
-                <p className="text-center text-lg font-bold">{cafeName}</p>
-                <p className="text-center">Order #{shortId(order.id)} · {new Date().toLocaleString("en-PH", { timeZone: "Asia/Manila" })}</p>
-                <hr className="my-2 border-black" />
-                {order.items.map((l, i) => <p key={i} className="flex justify-between"><span>{l.quantity} × {l.name}</span><span>{peso(l.price * l.quantity)}</span></p>)}
-                <hr className="my-2 border-black" />
-                <p className="flex justify-between font-bold"><span>Total</span><span>{peso(paid.total)}</span></p>
-                <p className="flex justify-between"><span>Cash</span><span>{peso(paid.tendered)}</span></p>
-                <p className="flex justify-between"><span>Change</span><span>{peso(paid.change)}</span></p>
-                <p className="mt-3 text-center">Thank you!</p>
-              </div>
             </motion.div>
           ) : (
             <div className="mt-4">
               <p className="text-xs text-coffee-600">Order <b className="font-mono text-sm">#{shortId(order.id)}</b>{order.reservationId ? " · reservation" : " · walk-in"}</p>
               <ul className="mt-3 divide-y divide-coffee-100 rounded-2xl border border-coffee-100">{order.items.map((l, i) => <li key={i} className="flex justify-between gap-3 px-4 py-2.5 text-sm"><span>{l.quantity} × {l.name}</span><span className="tabular-nums text-coffee-700">{peso(l.price * l.quantity)}</span></li>)}</ul>
               {!order.uid || order.linkedBy === "member-code" ? memberBox : <p className="mt-4 flex items-center gap-1.5 rounded-xl bg-green-50 px-3 py-2 text-xs font-semibold text-green-800"><Icon name="star" className="h-3.5 w-3.5" />Points go to the customer's account.</p>}
+              {order.label && <p className="mt-3 text-sm font-semibold">For: {order.label}</p>}
+              {order.note && <p className="mt-2 flex items-start gap-2 rounded-xl bg-amber-100 px-3 py-2 text-sm"><Icon name="note" className="mt-0.5 h-4 w-4" />{order.note}</p>}
+              {settings.pos.discounts && !order.discount && (
+                <button type="button" disabled={saving} className="mt-3 text-xs font-bold text-ember-600 underline" onClick={() => { const v = Number(window.prompt("Discount in % (e.g. 20 for 20%)") ?? 0); if (v > 0) void applyAdjust({ discount: { type: "percent", value: v, reason: window.prompt("Reason (optional)") || undefined } }); }}>Add a discount</button>
+              )}
+              {order.discount && <button type="button" disabled={saving} className="mt-3 text-xs font-bold text-red-700 underline" onClick={() => void applyAdjust({ discount: null })}>Remove discount</button>}
+              {(order.totals.discount || order.totals.tax) ? (
+                <dl className="mt-3 space-y-1 text-sm text-coffee-700">
+                  <div className="flex justify-between"><dt>Subtotal</dt><dd className="tabular-nums">{peso(order.totals.subtotal)}</dd></div>
+                  {order.totals.discount ? <div className="flex justify-between text-green-700"><dt>Discount{order.discount?.reason ? ` (${order.discount.reason})` : ""}</dt><dd className="tabular-nums">−{peso(order.totals.discount)}</dd></div> : null}
+                  {order.totals.tax ? <div className="flex justify-between"><dt>Tax {settings.pos.taxPercent}%</dt><dd className="tabular-nums">{peso(order.totals.tax)}</dd></div> : null}
+                </dl>
+              ) : null}
               <div className="mt-4 flex items-baseline justify-between"><span className="font-bold">Total</span><span className="font-display text-4xl font-extrabold tabular-nums">{peso(total)}</span></div>
               <div className="mt-4 flex flex-wrap gap-2">{quick.map(a => <button key={a} type="button" onClick={() => setTendered(String(a))} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold tabular-nums transition active:scale-95 ${tend === a ? "border-coffee-900 bg-coffee-900 text-white" : "border-coffee-200 bg-white hover:border-ember-500"}`}>{peso(a)}</button>)}</div>
               <label className="sr-only" htmlFor="tendered">Cash tendered</label>

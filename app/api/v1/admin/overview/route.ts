@@ -2,6 +2,8 @@ import { adminDb } from "@/lib/firebase-admin";
 import { requireUser } from "@/lib/auth";
 import { handle, plain } from "@/lib/api";
 import { slotInstant, todayManila } from "@/lib/time";
+import { maybeCleanup } from "@/lib/cleanup";
+import { getGeneral } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +11,8 @@ export const dynamic = "force-dynamic";
 export const GET = handle(async (request: Request) => {
   await requireUser(request, ["staff", "admin"]);
   const today = todayManila();
+  // Housekeeping rides along with the dashboard: it only does work once a day.
+  await maybeCleanup(await getGeneral());
   const start = slotInstant(today, "00:00");
   const [resSnap, orderSnap, pendingSnap] = await Promise.all([
     adminDb.collection("reservations").where("date", "==", today).limit(200).get(),

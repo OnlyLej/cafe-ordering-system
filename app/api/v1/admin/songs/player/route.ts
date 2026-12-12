@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { error, handle, parse } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { playerControl, playerState } from "@/lib/spotify";
+import { clearNowPlayingCache } from "@/lib/music";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,10 @@ function explain(e: unknown) {
 /** Speaker status for the staff panel. */
 export const GET = handle(async (request: Request) => {
   await requireUser(request, ["staff", "admin"]);
-  try { return Response.json({ data: await playerState() }); }
+  try {
+    const info = (await adminDb.collection("songSettings").doc("player").get()).data();
+    return Response.json({ data: { ...(await playerState()), lastError: (info?.lastError as string | null | undefined) ?? null, pausedByStaff: Boolean(info?.pausedByStaff) } });
+  }
   catch (e) { const r = explain(e); if (r) return r; throw e; }
 });
 
@@ -33,6 +37,7 @@ export const POST = handle(async (request: Request) => {
   if (action === "volume" && volume === undefined) return error("INVALID_REQUEST", "volume is required");
   try { await playerControl(action, volume); }
   catch (e) { const r = explain(e); if (r) return r; throw e; }
+  clearNowPlayingCache();
   if (action === "pause" || action === "play") await adminDb.collection("songSettings").doc("player").set({ pausedByStaff: action === "pause", at: Date.now() }, { merge: true });
   return Response.json({ data: { ok: true } });
 });

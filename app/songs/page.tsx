@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Empty, Equalizer, PageHeader, Spinner } from "@/components/ui";
 import { useAuth, useToast } from "@/components/providers";
-import Turnstile from "@/components/turnstile";
+import CaptchaDialog, { CAPTCHA_ON } from "@/components/captcha-dialog";
+import LyricsSync from "@/components/lyrics-sync";
+import { useSettings } from "@/components/use-settings";
 import SpeakerControls from "@/components/speaker-controls";
 import type { SongRequest } from "@/lib/types";
 import { Icon } from "@/components/icon";
@@ -13,74 +15,11 @@ import { Icon } from "@/components/icon";
 type Track = { provider: string; trackId: string; title: string; artist: string; albumArt?: string; durationMs: number; explicit: boolean };
 type NowPlaying = { enabled: boolean; playing: boolean; trackId?: string; title?: string; artist?: string; albumArt?: string; progressMs?: number; durationMs?: number; requestedBy?: string };
 type Live = NowPlaying & { at: number };
-type Line = { t: number; text: string };
 
-const NEEDS_CAPTCHA = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 const mins = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const Art = ({ src, className }: { src?: string; className: string }) => src
     ? <img src={src} alt="" className={`${className} object-cover`} />
   : <div aria-hidden className={`${className} grid place-items-center bg-coffee-100 text-coffee-500`}><Icon name="music" className="h-1/2 w-1/2" /></div>;
-
-/** Words of the current line fill in one by one. Free lyrics are only timed per line, so the word timing is estimated by word length. */
-function Words({ text, start, end, pos }: { text: string; start: number; end: number; pos: number }) {
-  const words = text.split(/\s+/).filter(Boolean);
-  const weights = words.map(w => w.length + 1);
-  const total = weights.reduce((a, b) => a + b, 0) || 1;
-  const frac = (pos - start) / Math.max(1, (end - start) * 0.85);
-  let acc = 0;
-  return (
-    <>
-      {words.map((w, i) => {
-        const a = acc / total; acc += weights[i]; const b = acc / total;
-        const p = Math.max(0, Math.min(1, (frac - a) / (b - a)));
-        return (
-          <span key={i} style={{ backgroundImage: `linear-gradient(90deg,#fff ${p * 100}%,rgba(255,255,255,.35) ${p * 100}%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>{w}{" "}</span>
-        );
-      })}
-    </>
-  );
-}
-
-/** Shows only the lyric line being sung right now, with its words filling in. Needs time-synced lyrics, so unsynced songs show nothing. */
-function CurrentLine({ np }: { np: Live }) {
-  const [lines, setLines] = useState<Line[] | null>(null);
-  const [, setTick] = useState(0);
-  const id = np.trackId ?? "";
-
-  useEffect(() => {
-    setLines(null);
-    if (!id) return;
-    const ctl = new AbortController();
-    const q = new URLSearchParams({ trackId: id, title: np.title ?? "", artist: np.artist ?? "", duration: String(Math.round((np.durationMs ?? 0) / 1000)) });
-    fetch(`/api/v1/songs/lyrics?${q}`, { signal: ctl.signal }).then(r => r.json()).then(b => setLines(b.data?.synced ?? null)).catch(() => {});
-    return () => ctl.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
-
-  useEffect(() => {
-    if (!lines || !np.playing) return;
-    const t = setInterval(() => setTick(x => x + 1), 150);
-    return () => clearInterval(t);
-  }, [lines, np.playing]);
-
-  if (!lines) return null;
-  const pos = Math.min(np.durationMs ?? 0, (np.progressMs ?? 0) + (np.playing ? Date.now() - np.at : 0));
-  let active = -1;
-  for (let i = 0; i < lines.length; i++) { if (lines[i].t <= pos) active = i; else break; }
-  const line = active >= 0 ? lines[active] : undefined;
-
-  return (
-    <div className="mt-4 min-h-[2.75rem]">
-      <AnimatePresence mode="wait">
-        {line?.text && (
-          <motion.p key={active} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="font-display text-xl font-bold leading-snug sm:text-2xl">
-            <Words text={line.text} start={line.t} end={Math.min(lines[active + 1]?.t ?? line.t + 4000, line.t + 8000)} pos={pos} />
-          </motion.p>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
 
 export default function SongsPage() {
   const { user, isStaff, signIn, call } = useAuth();
@@ -91,8 +30,9 @@ export default function SongsPage() {
   const [queue, setQueue] = useState<SongRequest[]>([]);
   const [queueLoaded, setQueueLoaded] = useState(false);
   const [adding, setAdding] = useState("");
-  const [captcha, setCaptcha] = useState("");
-  const [captchaKey, setCaptchaKey] = useState(0);
+  const [askCaptcha, setAskCaptcha] = useState<Track | null>(null);
+  const [showLyrics, setShowLyrics] = useState(true);
+  const { settings, loaded } = useSettings();
   const [np, setNp] = useState<Live | null>(null);
   const [, setTick] = useState(0);
 
@@ -107,6 +47,8 @@ export default function SongsPage() {
   useEffect(() => { void loadQueue(); const t = setInterval(() => { if (!document.hidden) void loadQueue(); }, 8000); return () => clearInterval(t); }, [loadQueue, user]);
 
   // What is playing on the cafe speaker. Polls every 5s; the clock below fills the gaps.
+  const pollNp = useRef<() => void>(() => {});
+  const memoNpRefresh = () => { setTimeout(() => pollNp.current(), 1500); };
   useEffect(() => {
     let stop = false;
     const poll = async () => {
@@ -115,6 +57,7 @@ export default function SongsPage() {
         if (!stop && b.data) setNp({ ...b.data, at: Date.now() });
       } catch { /* keep the last known state */ }
     };
+    pollNp.current = () => { void poll(); };
     void poll();
     const t = setInterval(() => { if (!document.hidden) void poll(); }, 5000);
     return () => { stop = true; clearInterval(t); };
@@ -150,16 +93,22 @@ export default function SongsPage() {
     return () => { clearTimeout(t); ctl.abort(); };
   }, [query, toast]);
 
-  async function add(track: Track) {
+  /** Pressing Add. The captcha pop-up only appears now, never sitting on the page. */
+  function add(track: Track) {
     if (!user) { toast("Sign in to add songs", "info"); void signIn(); return; }
-    if (NEEDS_CAPTCHA && !captcha) { toast("Please complete the captcha first", "info"); return; }
+    if (CAPTCHA_ON) { setAskCaptcha(track); return; }
+    void send(track, "");
+  }
+  async function send(track: Track, token: string) {
+    setAskCaptcha(null);
     setAdding(track.trackId);
     try {
-      const res = await call<{ status: string }>("/songs/requests", { method: "POST", body: JSON.stringify({ trackId: track.trackId, title: track.title, artist: track.artist, albumArt: track.albumArt, durationMs: track.durationMs, provider: "spotify", explicit: track.explicit, turnstileToken: captcha }) });
-      toast(res.status === "pending" ? "Sent! Staff will approve it shortly." : `Added "${track.title}" to the queue`);
+      const res = await call<{ status: string; playback?: string }>("/songs/requests", { method: "POST", body: JSON.stringify({ trackId: track.trackId, title: track.title, artist: track.artist, albumArt: track.albumArt, durationMs: track.durationMs, provider: "spotify", explicit: track.explicit, turnstileToken: token }) });
+      toast(res.status === "pending" ? "Sent! Staff will approve it shortly." : res.playback === "started" ? `Playing "${track.title}" now` : `Added "${track.title}" to the queue`);
+      memoNpRefresh();
       await loadQueue();
     } catch (e) { toast(e instanceof Error ? e.message : "Could not add the song", "err"); }
-    finally { setAdding(""); setCaptcha(""); setCaptchaKey(k => k + 1); } // tokens are single use
+    finally { setAdding(""); }
   }
   async function remove(item: SongRequest) {
     try { await call(`/songs/requests/${item.id}`, { method: "DELETE" }); toast("Removed from the queue", "info"); await loadQueue(); }
@@ -168,8 +117,15 @@ export default function SongsPage() {
   const inQueue = (id: string) => queue.some(s => s.trackId === id);
   const nowActive = Boolean(live?.playing);
 
+  if (loaded && !settings.features.songs) return (
+    <main className="mx-auto max-w-3xl px-4 py-16 sm:px-5">
+      <Empty icon="headphones" title="Song requests are off right now">The cafe has paused the room playlist. Check back soon.</Empty>
+    </main>
+  );
+
   return (
-    <main className="mx-auto max-w-6xl px-5 py-10 lg:py-14">
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
+      <CaptchaDialog open={Boolean(askCaptcha)} onClose={() => setAskCaptcha(null)} onToken={t => { if (askCaptcha) void send(askCaptcha, t); }} title="Add this song" />
       <PageHeader eyebrow="Music at the cafe" title={<>The room <span className="text-grad">playlist</span></>}>Search any song and add it to the queue. It joins the line and plays in full on the cafe speaker.</PageHeader>
 
       {/* Now playing */}
@@ -200,11 +156,22 @@ export default function SongsPage() {
                 <div className="mt-1.5 flex justify-between text-xs tabular-nums text-coffee-300"><span>{mins(livePos)}</span><span>{mins(live.durationMs ?? 0)}</span></div>
               </div>
             )}
-            {live && <CurrentLine np={live} />}
             {isStaff && <div className="mt-4"><SpeakerControls tone="dark" /></div>}
             <p className="mt-3 text-xs text-coffee-400">Songs play in full on the cafe speaker, in the order they were added.</p>
           </div>
         </div>
+        {live && settings.features.lyrics && (
+          <div className="relative mt-6 border-t border-white/10 pt-4">
+            <button type="button" onClick={() => setShowLyrics(v => !v)} aria-expanded={showLyrics} className="flex min-h-10 items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-bold uppercase tracking-wider text-orange-200 transition hover:bg-white/20 active:scale-95"><Icon name="note" className="h-4 w-4" />{showLyrics ? "Hide lyrics" : "Show lyrics"}</button>
+            <AnimatePresence initial={false}>
+              {showLyrics && (
+                <motion.div key="lyr" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
+                  <LyricsSync className="mt-3" track={{ trackId: live.trackId, title: live.title, artist: live.artist, durationMs: live.durationMs }} clock={{ progressMs: live.progressMs ?? 0, playing: live.playing, at: live.at }} />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
       </section>
 
       <div className="mt-10 grid gap-8 lg:grid-cols-[1.35fr_1fr]">
@@ -215,7 +182,6 @@ export default function SongsPage() {
             <input className="input !h-14 !rounded-full !pl-12 !pr-12 !text-base" value={query} onChange={e => setQuery(e.target.value)} placeholder="Song, artist, or album" autoComplete="off" />
             {searching && <span className="absolute right-5 top-1/2 -translate-y-1/2 text-ember-600"><Spinner className="h-5 w-5" /></span>}
           </label>
-          {user && NEEDS_CAPTCHA && <div className="mt-3"><Turnstile onToken={setCaptcha} resetKey={captchaKey} /></div>}
           <div className="mt-4 space-y-2.5">
             {results === null && !searching && <Empty icon="headphones" title="What do you feel like hearing?">Start typing and results appear after a short pause.</Empty>}
             {results?.length === 0 && !searching && <Empty icon="search" title="No songs found">Try a different spelling or an artist's name.</Empty>}
@@ -226,7 +192,7 @@ export default function SongsPage() {
                   <motion.article key={t.trackId} layout initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }} className="flex items-center gap-3 rounded-2xl border border-coffee-100 bg-white p-2.5 pr-3 shadow-soft transition-shadow hover:shadow-lift">
                     <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl"><Art src={t.albumArt} className="h-full w-full" /></div>
                     <div className="min-w-0 flex-1"><p className="truncate font-bold">{t.title}{t.explicit && <span className="chip ml-2 bg-coffee-100 text-coffee-600">E</span>}</p><p className="truncate text-sm text-coffee-600">{t.artist} · {mins(t.durationMs)}</p></div>
-                    <button type="button" disabled={queued || adding === t.trackId || Boolean(user && NEEDS_CAPTCHA && !captcha)} onClick={() => void add(t)} className={queued ? "btn-ghost btn-sm !opacity-100 !text-green-700" : "btn-primary btn-sm"}>{adding === t.trackId ? <Spinner className="h-4 w-4" /> : queued ? <><Icon name="check" className="h-4 w-4" /> Queued</> : <><Icon name="plus" className="h-4 w-4" /> Add</>}</button>
+                    <button type="button" disabled={queued || adding === t.trackId} onClick={() => add(t)} className={queued ? "btn-ghost btn-sm !opacity-100 !text-green-700" : "btn-primary btn-sm"}>{adding === t.trackId ? <Spinner className="h-4 w-4" /> : queued ? <><Icon name="check" className="h-4 w-4" /> Queued</> : <><Icon name="plus" className="h-4 w-4" /> Add</>}</button>
                   </motion.article>
                 );
               })}

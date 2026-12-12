@@ -6,12 +6,15 @@ import { songRequestSchema } from "@/lib/validation";
 import { now } from "@/lib/server-utils";
 import { getSettings, WAITING_STATUSES, LIVE_STATUSES } from "@/lib/songs";
 import { rateLimit } from "@/lib/rate-limit";
-import { queueTrack } from "@/lib/spotify";
+import { playOrQueue } from "@/lib/music";
 import { verifyTurnstile } from "@/lib/turnstile";
+import { getGeneral } from "@/lib/settings";
 
 const body = songRequestSchema.partial({ orderId: true });
 
 export const POST = handle(async (request: Request) => {
+  const general = await getGeneral();
+  if (!general.features.songs) return error("SONGS_OFF", "Song requests are switched off right now.", 403);
   const user = await requireUser(request);
   if (!(await rateLimit(`song:${user.uid}`, 20, 60_000))) return error("RATE_LIMITED", "Slow down a little", 429);
   const raw = await request.json().catch(() => ({})) as Record<string, unknown>;
@@ -24,6 +27,7 @@ export const POST = handle(async (request: Request) => {
   const b = parse(body, raw);
   const settings = await getSettings();
 
+  if (!general.features.explicitSongs && b.explicit) return error("SONG_EXPLICIT", "Explicit songs are not allowed here", 403);
   const haystack = `${b.trackId} ${b.title} ${b.artist ?? ""}`.toLowerCase();
   if (settings.blocklist.some(entry => entry.trim() && haystack.includes(entry.trim().toLowerCase()))) return error("SONG_BLOCKED", "That track is not allowed in this cafe", 403);
   if (settings.limits.maxSongLengthMs && (b.durationMs ?? 0) > settings.limits.maxSongLengthMs) return error("SONG_TOO_LONG", "That track is too long", 413);
@@ -36,12 +40,16 @@ export const POST = handle(async (request: Request) => {
   if (dupes.docs.some(d => [...LIVE_STATUSES, "pending"].includes(String(d.data().status)))) return error("ALREADY_QUEUED", "That song is already in the queue", 409);
 
   const auto = settings.moderationMode !== "manual";
+  const requestedBy = (user as { name?: string }).name?.split(" ")[0] ?? "Guest";
   const ref = adminDb.collection("songRequests").doc();
   const { orderId: _o, ...rest } = b;
-  await ref.set({ ...rest, uid: user.uid, requestedBy: (user as { name?: string }).name?.split(" ")[0] ?? "Guest", status: auto ? "autoqueued" : "pending", autoQueued: auto, createdAt: now() });
+  await ref.set({ ...rest, uid: user.uid, requestedBy, status: auto ? "autoqueued" : "pending", autoQueued: auto, createdAt: now() });
   if (auto && b.provider === "spotify") {
-    try { await queueTrack(b.trackId); }
-    catch (e) {
+    try {
+      // Starts right away when the speaker is idle, so the new song never waits behind a stale last track.
+      const how = await playOrQueue(b.trackId, { requestId: ref.id, requestedBy });
+      return Response.json({ data: { id: ref.id, status: "autoqueued", playback: how } }, { status: 201 });
+    } catch (e) {
       console.error("Spotify queue", e);
       await ref.update({ status: "pending", autoQueued: false });
       return Response.json({ data: { id: ref.id, status: "pending" } }, { status: 201 });
