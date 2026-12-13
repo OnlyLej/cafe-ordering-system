@@ -31,7 +31,7 @@ export default function SongsPage() {
   const [queueLoaded, setQueueLoaded] = useState(false);
   const [adding, setAdding] = useState("");
   const [askCaptcha, setAskCaptcha] = useState<Track | null>(null);
-  const [showLyrics, setShowLyrics] = useState(true);
+  const [showLyrics, setShowLyrics] = useState(false);
   const { settings, loaded } = useSettings();
   const [np, setNp] = useState<Live | null>(null);
   const [, setTick] = useState(0);
@@ -124,7 +124,7 @@ export default function SongsPage() {
   );
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
+    <main className="mx-auto max-w-6xl overflow-x-clip px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <CaptchaDialog open={Boolean(askCaptcha)} onClose={() => setAskCaptcha(null)} onToken={t => { if (askCaptcha) void send(askCaptcha, t); }} title="Add this song" />
       <PageHeader eyebrow="Music at the cafe" title={<>The room <span className="text-grad">playlist</span></>}>Search any song and add it to the queue. It joins the line and plays in full on the cafe speaker.</PageHeader>
 
@@ -174,7 +174,7 @@ export default function SongsPage() {
         )}
       </section>
 
-      <div className="mt-10 grid gap-8 lg:grid-cols-[1.35fr_1fr]">
+      <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] [&>*]:min-w-0">
         <section aria-label="Search">
           <h2 className="font-display text-2xl font-bold">Find a song</h2>
           <label className="relative mt-4 block"><span className="sr-only">Search songs</span>
@@ -189,10 +189,10 @@ export default function SongsPage() {
               {results?.map((t, i) => {
                 const queued = inQueue(t.trackId);
                 return (
-                  <motion.article key={t.trackId} layout initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }} className="flex items-center gap-3 rounded-2xl border border-coffee-100 bg-white p-2.5 pr-3 shadow-soft transition-shadow hover:shadow-lift">
+                  <motion.article key={t.trackId} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }} className="flex min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-coffee-100 bg-white p-2.5 pr-3 shadow-soft transition-shadow hover:shadow-lift">
                     <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl"><Art src={t.albumArt} className="h-full w-full" /></div>
                     <div className="min-w-0 flex-1"><p className="truncate font-bold">{t.title}{t.explicit && <span className="chip ml-2 bg-coffee-100 text-coffee-600">E</span>}</p><p className="truncate text-sm text-coffee-600">{t.artist} · {mins(t.durationMs)}</p></div>
-                    <button type="button" disabled={queued || adding === t.trackId} onClick={() => add(t)} className={queued ? "btn-ghost btn-sm !opacity-100 !text-green-700" : "btn-primary btn-sm"}>{adding === t.trackId ? <Spinner className="h-4 w-4" /> : queued ? <><Icon name="check" className="h-4 w-4" /> Queued</> : <><Icon name="plus" className="h-4 w-4" /> Add</>}</button>
+                    <button type="button" disabled={queued || adding === t.trackId} onClick={() => add(t)} className={`${queued ? "btn-ghost btn-sm !opacity-100 !text-green-700" : "btn-primary btn-sm"} w-[5.75rem] shrink-0 justify-center whitespace-nowrap`}>{adding === t.trackId ? <Spinner className="h-4 w-4" /> : queued ? <><Icon name="check" className="h-4 w-4" /> Queued</> : <><Icon name="plus" className="h-4 w-4" /> Add</>}</button>
                   </motion.article>
                 );
               })}
@@ -202,16 +202,16 @@ export default function SongsPage() {
 
         <section aria-label="Up next">
           <div className="flex items-center justify-between"><h2 className="font-display text-2xl font-bold">Up next</h2><span className="chip bg-coffee-900 text-white">{waiting.length}</span></div>
-          <div className="mt-4 space-y-2.5">
+          <div className="mt-4 space-y-2.5 overflow-x-clip">
             {!queueLoaded && [0, 1, 2].map(i => <div key={i} className="skeleton h-16" />)}
             {queueLoaded && waiting.length === 0 && <Empty icon="playlist" title="Nothing queued after this">Be the first to add a song.</Empty>}
             <AnimatePresence initial={false}>
               {waiting.map((s, i) => (
-                <motion.div key={s.id} layout initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30, scale: 0.95 }} transition={{ type: "spring", stiffness: 320, damping: 30 }} className="flex items-center gap-3 rounded-2xl border border-coffee-100 bg-white p-2.5 pr-3 shadow-soft">
-                  <span className="w-6 text-center font-display text-lg font-bold text-coffee-300">{i + 1}</span>
+                <motion.div key={s.id} layout="position" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: "spring", stiffness: 320, damping: 30 }} className="flex items-center gap-3 rounded-2xl border border-coffee-100 bg-white p-2.5 pr-3 shadow-soft">
+                  <span className="w-6 shrink-0 text-center font-display text-lg font-bold text-coffee-300">{i + 1}</span>
                   <Art src={s.albumArt} className="h-12 w-12 shrink-0 rounded-xl" />
                   <div className="min-w-0 flex-1"><p className="truncate font-bold">{s.title}</p><p className="truncate text-xs text-coffee-600">{s.artist ?? "Unknown artist"}{s.requestedBy ? ` · ${s.requestedBy}` : ""}</p></div>
-                  {(isStaff || s.mine) && <button type="button" onClick={() => void remove(s)} aria-label={`Remove ${s.title}`} className="grid h-9 w-9 place-items-center rounded-full border border-coffee-200 transition hover:border-red-400 hover:text-red-600 active:scale-90"><Icon name="x" className="h-4 w-4" /></button>}
+                  {(isStaff || s.mine) && <button type="button" onClick={() => void remove(s)} aria-label={`Remove ${s.title}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-coffee-200 transition hover:border-red-400 hover:text-red-600 active:scale-90"><Icon name="x" className="h-4 w-4" /></button>}
                 </motion.div>
               ))}
             </AnimatePresence>

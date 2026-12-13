@@ -1,6 +1,7 @@
 // app/pos/page.tsx
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Confetti, CountUp, Empty, Gate, PageHeader, Spinner } from "@/components/ui";
@@ -14,10 +15,11 @@ import type { MenuCategory, MenuItem, Order, Reservation } from "@/lib/types";
 import { Receipt, printReceipt, type ReceiptData } from "@/components/receipt";
 import { useSettings } from "@/components/use-settings";
 import { type Discount } from "@/lib/pricing";
+import RefundDialog from "@/components/refund-dialog";
 
 const timeAgo = (iso?: string) => { const m = iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)) : 0; return m < 1 ? "just now" : `${m} min ago`; };
 
-type Paid = { total: number; tendered: number; change: number; points: number };
+type Paid = { total: number; tendered: number; change: number; points: number; tip?: number; feedbackCode?: string };
 type MemberInfo = { memberCode: string; name: string; points: number; program: Program };
 
 export default function PosPage() { return <Gate need="staff"><Pos /></Gate>; }
@@ -35,6 +37,7 @@ function Pos() {
   const [order, setOrder] = useState<Order>();
   const [starting, setStarting] = useState(false);
   const [tendered, setTendered] = useState("");
+  const [tip, setTip] = useState("");
   const [paying, setPaying] = useState(false);
   const [voiding, setVoiding] = useState(false);
   const [paid, setPaid] = useState<Paid>();
@@ -51,12 +54,21 @@ function Pos() {
   const [openOrders, setOpenOrders] = useState<Order[]>([]);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [saving, setSaving] = useState(false);
+  const [onDuty, setOnDuty] = useState<{ staffId: string; staffName: string }[]>([]);
+  const [shiftOpen, setShiftOpen] = useState<boolean | null>(null);
+  const [barista, setBarista] = useState("");
+  const [paidToday, setPaidToday] = useState<Order[]>([]);
+  const [showPaid, setShowPaid] = useState(false);
+  const [revising, setRevising] = useState<Order | null>(null);
 
   const loadMenu = useCallback(() => fetch("/api/v1/menu", { cache: "no-store" }).then(r => r.json()).then(b => setMenu(b.data)).catch(() => toast("Could not load the menu", "err")), [toast]);
   useEffect(() => { void loadMenu(); }, [loadMenu]);
 
   const loadOpen = useCallback(async () => { try { setOpenOrders((await call<Order[]>("/admin/orders")).filter(o => o.paymentStatus !== "paid")); } catch { /* the list is a convenience */ } }, [call]);
-  useEffect(() => { void loadOpen(); }, [loadOpen]);
+  const loadShift = useCallback(async () => { try { const d = await call<{ current: unknown; onDuty: { staffId: string; staffName: string }[] }>("/admin/shifts"); setOnDuty(d.onDuty); setShiftOpen(Boolean(d.current)); } catch { /* optional */ } }, [call]);
+  const loadPaid = useCallback(async () => { try { setPaidToday(await call<Order[]>("/admin/orders?scope=paid")); } catch { /* optional */ } }, [call]);
+  useEffect(() => { void loadOpen(); void loadShift(); }, [loadOpen, loadShift]);
+  useEffect(() => { if (showPaid) void loadPaid(); }, [showPaid, loadPaid]);
 
   // Look up automatically as soon as the 6th character is typed.
   useEffect(() => {
@@ -73,7 +85,9 @@ function Pos() {
 
   const total = Number(order?.totals?.total ?? 0);
   const tend = Number(tendered) || 0;
-  const change = Math.round((tend - total) * 100) / 100;
+  const tipNum = settings.pos.tips ? Math.max(0, Number(tip) || 0) : 0;
+  const due = Math.round((total + tipNum) * 100) / 100;
+  const change = Math.round((tend - due) * 100) / 100;
   const quick = useMemo(() => [...new Set([Math.ceil(total), 100, 200, 500, 1000].filter(n => n >= total))].sort((a, b) => a - b).slice(0, 5), [total]);
 
   async function start() {
@@ -82,7 +96,8 @@ function Pos() {
       const items = extraLines.map(l => ({ itemId: l.item.id, quantity: l.q }));
       const memberCode = member && (mode === "walkin" || (reservation && !reservation.uid)) ? member.memberCode : undefined;
       const discount = settings.pos.discounts && Number(dValue) > 0 ? { type: dType, value: Number(dValue), reason: dReason || undefined } : undefined;
-      const extras = { discount, note: note || undefined, label: label || undefined };
+      const who = onDuty.find(s => s.staffId === barista);
+      const extras = { discount, note: note || undefined, label: label || undefined, barista: who ? { id: who.staffId, name: who.staffName } : undefined };
       const body = mode === "reservation" ? { reservationId: reservation!.id, items, memberCode, ...extras } : { walkin: true, items, memberCode, ...extras };
       const o = await call<Order>("/pos/start", { method: "POST", body: JSON.stringify(body) });
       setOrder(o); setExtra({}); setTendered(""); setPaid(undefined); void loadOpen();
@@ -95,7 +110,7 @@ function Pos() {
   async function pay() {
     if (!order || paying || tend < total) return; setPaying(true);
     try {
-      const r = await call<Paid>("/payments/cash", { method: "POST", body: JSON.stringify({ orderId: order.id, tendered: tend }) });
+      const r = await call<Paid>("/payments/cash", { method: "POST", body: JSON.stringify({ orderId: order.id, tendered: tend, tip: tipNum || undefined }) });
       setPaid(r); setFire(f => f + 1); void loadOpen();
       setReceipt(buildReceipt(order, r));
       if (settings.pos.autoPrintReceipt) printReceipt();
@@ -151,8 +166,8 @@ function Pos() {
   function buildReceipt(o: Order, r: Paid | null): ReceiptData {
     const t = o.totals;
     return { cafeName, header: settings.pos.receiptHeader, address: settings.pos.receiptShowAddress ? settings.address : "", phone: settings.pos.receiptShowAddress ? settings.phone : "", footer: settings.pos.receiptFooter, paperMm: settings.pos.receiptPaperMm,
-      orderNo: shortId(o.id), label: o.label, note: o.note, createdAt: o.createdAt, paidAt: new Date().toISOString(), lines: o.items.map(l => ({ name: l.name, quantity: l.quantity, price: l.price })),
-      totals: { subtotal: t.subtotal, discount: t.discount, tax: t.tax, total: t.total }, taxPercent: settings.pos.taxPercent, discountReason: o.discount?.reason,
+      orderNo: shortId(o.id), cashier: settings.pos.receiptShowStaff ? (o.paidByName ?? o.cashierName) : undefined, barista: settings.pos.receiptShowStaff ? o.baristaName : undefined, printer: settings.pos.receiptPrinter, label: o.label, note: o.note, createdAt: o.createdAt, paidAt: new Date().toISOString(), lines: o.items.map(l => ({ name: l.name, quantity: l.quantity, price: l.price })),
+      totals: { subtotal: t.subtotal, discount: t.discount, service: t.service, tax: t.tax, total: t.total }, taxPercent: o.rates?.tax ?? settings.pos.taxPercent, serviceLabel: o.rates?.service ?? settings.pos.serviceChargePercent, tip: r?.tip ?? o.tip, feedbackUrl: (r?.feedbackCode ?? o.feedbackCode) && settings.features.feedback ? `${window.location.origin}/feedback?c=${r?.feedbackCode ?? o.feedbackCode}` : undefined, discountReason: o.discount?.reason,
       tendered: r?.tendered, change: r?.change, points: settings.pos.receiptShowPoints ? r?.points : 0, memberName: member?.name, paid: Boolean(r) };
   }
   /** Brings an unpaid order back to the payment panel, e.g. after a refresh or a shift change. */
@@ -164,7 +179,7 @@ function Pos() {
     finally { setSaving(false); }
   }
 
-  function reset() { setReceipt(null); setDValue(""); setDReason(""); setNote(""); setLabel(""); setMember(null); setMemberInput(""); setOrder(undefined); setPaid(undefined); setReservation(undefined); setCode(""); setExtra({}); setTendered(""); }
+  function reset() { setTip(""); setReceipt(null); setDValue(""); setDReason(""); setNote(""); setLabel(""); setMember(null); setMemberInput(""); setOrder(undefined); setPaid(undefined); setReservation(undefined); setCode(""); setExtra({}); setTendered(""); }
   const [memberInput, setMemberInput] = useState("");
   const memberBox = (
     <div className="mt-5">
@@ -191,7 +206,29 @@ function Pos() {
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <Confetti fire={fire} />
       <Receipt data={receipt} />
+      <RefundDialog order={revising} onClose={() => setRevising(null)} onDone={() => { setRevising(null); void loadPaid(); void loadOpen(); void loadMenu(); }} />
       <PageHeader eyebrow="Counter workflow" title={<>Point of <span className="text-grad">sale</span></>}>Look up a reservation or ring up a walk-in, then take cash. Orders go straight to the kitchen board.</PageHeader>
+
+      {shiftOpen === false && <p className={`mt-6 flex flex-wrap items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold ${settings.pos.requireShift ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}><Icon name="clock" className="h-5 w-5" />You're not clocked in, so cash isn't counted in a drawer. <Link href="/admin/shifts" className="underline">Clock in</Link></p>}
+
+      <section className="card mt-6 p-4 sm:p-5" aria-label="Paid orders">
+        <button type="button" aria-expanded={showPaid} onClick={() => setShowPaid(v => !v)} className="flex min-h-11 w-full items-center justify-between gap-3 text-left"><span className="font-display text-lg font-bold">Paid orders: refund or edit</span><motion.span animate={{ rotate: showPaid ? 180 : 0 }} aria-hidden className="text-coffee-400">▾</motion.span></button>
+        <AnimatePresence initial={false}>
+          {showPaid && (
+            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+              {!paidToday.length ? <p className="pt-2 text-sm text-coffee-600">No paid orders in the last 18 hours.</p> : (
+                <ul className="mt-2 space-y-2">{paidToday.map(o => (
+                  <li key={o.id} className="flex items-center gap-3 rounded-2xl border border-coffee-100 bg-coffee-50/60 px-3 py-2.5">
+                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold"><span className="font-mono">#{shortId(o.id)}</span>{o.label ? ` · ${o.label}` : ""} · {peso(o.totals.total)}</p><p className="truncate text-xs text-coffee-600">{o.items.reduce((n, l) => n + l.quantity, 0)} items{o.paidByName || o.cashierName ? ` · cashier ${o.paidByName ?? o.cashierName}` : ""}{o.baristaName ? ` · barista ${o.baristaName}` : ""}{o.revisions?.length ? " · edited" : ""}</p></div>
+                    <button type="button" className="btn-ghost btn-sm shrink-0" onClick={() => { setReceipt(buildReceipt(o, { tendered: o.tendered, change: o.change, points: o.pointsEarned } as Paid)); printReceipt(); }} aria-label={`Reprint receipt ${shortId(o.id)}`}><Icon name="print" className="h-4 w-4" /></button>
+                    <button type="button" className="btn-primary btn-sm shrink-0" onClick={() => setRevising(o)}>Refund / edit</button>
+                  </li>))}</ul>
+              )}
+              {!settings.pos.staffCanRefund && <p className="mt-3 text-xs text-coffee-500">Only the owner can refund right now. The owner can allow staff in Cafe settings.</p>}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </section>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.25fr_1fr]">
         <section className={`card p-6 ${order ? "opacity-50 saturate-50" : ""}`} aria-label="New order" inert={order ? true : undefined}>
@@ -256,6 +293,9 @@ function Pos() {
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-bold">Table / name <span className="font-normal text-coffee-500">(optional)</span><input className="input mt-1.5" maxLength={30} value={label} onChange={e => setLabel(e.target.value)} placeholder="Table 4, Takeaway…" /></label>
               {settings.pos.orderNotes && <label className="block text-sm font-bold">Kitchen note <span className="font-normal text-coffee-500">(optional)</span><input className="input mt-1.5" maxLength={140} value={note} onChange={e => setNote(e.target.value)} placeholder="No ice, extra hot…" /></label>}
+              <label className="block text-sm font-bold">Barista <span className="font-normal text-coffee-500">(optional)</span>
+                <select className="input mt-1.5" value={barista} onChange={e => setBarista(e.target.value)}><option value="">Whoever starts it in the kitchen</option>{onDuty.map(s => <option key={s.staffId} value={s.staffId}>{s.staffName}</option>)}</select>
+              </label>
               {settings.pos.discounts && (
                 <div className="sm:col-span-2">
                   <p className="text-sm font-bold">Discount <span className="font-normal text-coffee-500">(optional)</span></p>
@@ -314,21 +354,31 @@ function Pos() {
                 <button type="button" disabled={saving} className="mt-3 text-xs font-bold text-ember-600 underline" onClick={() => { const v = Number(window.prompt("Discount in % (e.g. 20 for 20%)") ?? 0); if (v > 0) void applyAdjust({ discount: { type: "percent", value: v, reason: window.prompt("Reason (optional)") || undefined } }); }}>Add a discount</button>
               )}
               {order.discount && <button type="button" disabled={saving} className="mt-3 text-xs font-bold text-red-700 underline" onClick={() => void applyAdjust({ discount: null })}>Remove discount</button>}
-              {(order.totals.discount || order.totals.tax) ? (
+              {(order.totals.discount || order.totals.tax || order.totals.service) ? (
                 <dl className="mt-3 space-y-1 text-sm text-coffee-700">
                   <div className="flex justify-between"><dt>Subtotal</dt><dd className="tabular-nums">{peso(order.totals.subtotal)}</dd></div>
                   {order.totals.discount ? <div className="flex justify-between text-green-700"><dt>Discount{order.discount?.reason ? ` (${order.discount.reason})` : ""}</dt><dd className="tabular-nums">−{peso(order.totals.discount)}</dd></div> : null}
-                  {order.totals.tax ? <div className="flex justify-between"><dt>Tax {settings.pos.taxPercent}%</dt><dd className="tabular-nums">{peso(order.totals.tax)}</dd></div> : null}
+                  {order.totals.service ? <div className="flex justify-between"><dt>Service charge {order.rates?.service ?? settings.pos.serviceChargePercent}%</dt><dd className="tabular-nums">{peso(order.totals.service)}</dd></div> : null}
+                  {order.totals.tax ? <div className="flex justify-between"><dt>Tax {order.rates?.tax ?? settings.pos.taxPercent}%</dt><dd className="tabular-nums">{peso(order.totals.tax)}</dd></div> : null}
                 </dl>
               ) : null}
               <div className="mt-4 flex items-baseline justify-between"><span className="font-bold">Total</span><span className="font-display text-4xl font-extrabold tabular-nums">{peso(total)}</span></div>
+              {settings.pos.tips && (
+                <div className="mt-4"><p className="text-xs font-bold uppercase tracking-wider text-coffee-600">Tip <span className="font-normal normal-case">(optional)</span></p>
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    {[0, 5, 10, 15].map(p => { const v = p ? Math.round(total * p) / 100 : 0; const on = Number(tip || 0) === v; return <button key={p} type="button" aria-pressed={on} onClick={() => setTip(v ? String(v) : "")} className={`min-h-10 rounded-full border px-3.5 text-sm font-bold ${on ? "border-coffee-900 bg-coffee-900 text-white" : "border-coffee-200"}`}>{p ? `${p}%` : "No tip"}</button>; })}
+                    <input aria-label="Custom tip" className="input !h-10 !w-24 tabular-nums" type="number" inputMode="decimal" min="0" placeholder="₱" value={tip} onChange={e => setTip(e.target.value)} />
+                  </div>
+                  {tipNum > 0 && <p className="mt-2 text-sm font-semibold">Customer pays {peso(due)} (total {peso(total)} + tip {peso(tipNum)})</p>}
+                </div>
+              )}
               <div className="mt-4 flex flex-wrap gap-2">{quick.map(a => <button key={a} type="button" onClick={() => setTendered(String(a))} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-bold tabular-nums transition active:scale-95 ${tend === a ? "border-coffee-900 bg-coffee-900 text-white" : "border-coffee-200 bg-white hover:border-ember-500"}`}>{peso(a)}</button>)}</div>
               <label className="sr-only" htmlFor="tendered">Cash tendered</label>
               <input id="tendered" type="number" min="0" step="0.01" inputMode="decimal" value={tendered} onChange={e => setTendered(e.target.value)} onKeyDown={e => e.key === "Enter" && void pay()} placeholder="Cash received" className="input mt-3 !h-14 !text-xl font-bold tabular-nums" />
               <AnimatePresence mode="wait">
-                {tend > 0 && <motion.p key={tend >= total ? "ok" : "short"} role="status" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={`mt-3 rounded-xl px-4 py-3 text-center text-sm font-bold ${tend >= total ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>{tend >= total ? `Change due: ${peso(change)}` : `${peso(total - tend)} short`}</motion.p>}
+                {tend > 0 && <motion.p key={tend >= due ? "ok" : "short"} role="status" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={`mt-3 rounded-xl px-4 py-3 text-center text-sm font-bold ${tend >= due ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>{tend >= total ? `Change due: ${peso(change)}` : `${peso(total - tend)} short`}</motion.p>}
               </AnimatePresence>
-              <button type="button" disabled={paying || tend < total || total <= 0} onClick={() => void pay()} className="btn mt-4 w-full !bg-green-600 !py-4 text-base text-white hover:!bg-green-700">{paying ? <Spinner /> : "Mark paid"}</button>
+              <button type="button" disabled={paying || tend < due || total <= 0} onClick={() => void pay()} className="btn mt-4 w-full !bg-green-600 !py-4 text-base text-white hover:!bg-green-700">{paying ? <Spinner /> : "Mark paid"}</button>
               <button type="button" disabled={voiding} className="mt-2 flex w-full items-center justify-center gap-1.5 py-3 text-xs font-semibold text-red-700 underline" onClick={() => void voidOrder()}>{voiding ? <Spinner className="h-3.5 w-3.5" /> : <Icon name="trash" className="h-3.5 w-3.5" />} Void this order</button>
             </div>
           )}

@@ -86,6 +86,9 @@ function Kitchen() {
                       <motion.article key={o.id} layout initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} className={`card !rounded-2xl p-4 ${age >= 10 && col.key !== "ready" ? "ring-2 ring-red-400" : ""}`}>
                         <div className="flex items-center justify-between gap-2"><p className="font-mono text-2xl font-black tracking-wider">#{shortId(o.id)}</p><span className={`chip ${age >= 10 && col.key !== "ready" ? "bg-red-100 text-red-700" : "bg-coffee-100 text-coffee-700"}`}><Icon name="clock" className="mr-1 h-3 w-3" />{age} min</span></div>
                         <ul className="mt-3 space-y-1 text-sm font-semibold">{o.items.map((l, i) => <li key={i}><span className="mr-1.5 inline-grid h-6 min-w-6 place-items-center rounded-md bg-coffee-900 px-1 text-xs text-white">{l.quantity}</span>{l.name}</li>)}</ul>
+                        {o.label && <p className="mt-2 text-sm font-bold">{o.label}</p>}
+                        {o.note && <p className="mt-2 flex items-start gap-2 rounded-xl bg-amber-100 px-3 py-2 text-sm font-semibold"><Icon name="note" className="mt-0.5 h-4 w-4" />{o.note}</p>}
+                        {(o.cashierName || o.baristaName) && <p className="mt-2 text-xs text-coffee-600">{o.cashierName ? `Cashier ${o.cashierName}` : ""}{o.cashierName && o.baristaName ? " · " : ""}{o.baristaName ? `Barista ${o.baristaName}` : ""}</p>}
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           <span className={`chip ${o.paymentStatus === "paid" ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"}`}>{o.paymentStatus === "paid" ? "Paid" : "Unpaid"}</span>
                           <span className="chip bg-coffee-100 text-coffee-700">{o.source === "reservation" ? "Reservation" : "Walk-in"}</span>

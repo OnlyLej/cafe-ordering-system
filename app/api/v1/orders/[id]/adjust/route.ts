@@ -10,7 +10,7 @@ import { priceOrder } from "@/lib/pricing";
 import { discountSchema } from "@/lib/validation";
 
 type Ctx = { params: Promise<{ id: string }> };
-const body = z.object({ discount: discountSchema.nullish(), note: z.string().trim().max(140).optional(), label: z.string().trim().max(30).optional() });
+const body = z.object({ discount: discountSchema.nullish(), note: z.string().trim().max(140).optional(), label: z.string().trim().max(30).optional(), barista: z.object({ id: z.string().max(128), name: z.string().trim().max(40) }).nullish() });
 
 /** Staff change the discount, note or table label of an order that has not been paid yet. Totals are recomputed on the server. */
 export const PATCH = handle(async (request: Request, { params }: Ctx) => {
@@ -25,13 +25,16 @@ export const PATCH = handle(async (request: Request, { params }: Ctx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new Error("NOT_FOUND");
       const o = snap.data()!;
-      if (o.paymentStatus === "paid" || o.status === "cancelled") throw new Error("LOCKED");
+      if (o.status === "cancelled") throw new Error("LOCKED");
+      const baristaOnly = !("discount" in b) && b.note === undefined && b.label === undefined;
+      if (o.paymentStatus === "paid" && !baristaOnly) throw new Error("LOCKED");
       const patch: Record<string, unknown> = { updatedBy: staff.uid };
+      if ("barista" in b) { patch.baristaId = b.barista?.id ?? FieldValue.delete(); patch.baristaName = b.barista?.name ?? FieldValue.delete(); }
       let discount = o.discount ?? null;
       if ("discount" in b) { discount = b.discount ?? null; patch.discount = discount ?? FieldValue.delete(); }
       if (b.note !== undefined && general.pos.orderNotes) patch.note = b.note || FieldValue.delete();
       if (b.label !== undefined) patch.label = b.label || FieldValue.delete();
-      const totals = priceOrder((o.items ?? []) as { price: number; quantity: number }[], { taxPercent: general.pos.taxPercent, discount, maxDiscountPercent: general.pos.maxDiscountPercent });
+      const totals = priceOrder((o.items ?? []) as { price: number; quantity: number }[], { taxPercent: o.rates?.tax ?? general.pos.taxPercent, servicePercent: o.rates?.service ?? 0, discount, maxDiscountPercent: general.pos.maxDiscountPercent });
       patch.totals = totals;
       tx.update(ref, patch);
       tx.set(adminDb.collection("auditLogs").doc(), { action: "order.adjust", actorId: staff.uid, targetId: id, createdAt: now() });

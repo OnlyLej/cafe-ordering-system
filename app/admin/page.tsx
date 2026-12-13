@@ -13,7 +13,7 @@ import { useSettings } from "@/components/use-settings";
 import { parsePlaylistId } from "@/lib/playlist";
 import type { SongRequest, SongSettings } from "@/lib/types";
 
-type Overview = { date: string; reservations: { id: string; time: string; name: string; partySize: number; status: string; code?: string }[]; orders: { total: number; open: number; paid: number }; revenue: number; pendingSongs: number };
+type Overview = { date: string; reservations: { id: string; time: string; name: string; partySize: number; status: string; code?: string }[]; orders: { total: number; open: number; paid: number }; revenue: number; pendingSongs: number; lowStock?: { id: string; name: string; stock: number }[] };
 type Queue = { moderationMode: "auto" | "manual"; pending: SongRequest[]; live: SongRequest[] };
 const PRESET_BLOCKS = ["Baby Shark", "Never Gonna Give You Up"];
 const statusTone: Record<string, string> = { pending: "bg-amber-100 text-amber-800", confirmed: "bg-blue-100 text-blue-800", arrived: "bg-green-100 text-green-800", cancelled: "bg-red-100 text-red-700" };
@@ -83,15 +83,15 @@ function Admin() {
       <Stagger className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {!overview && [0, 1, 2, 3].map(i => <div key={i} className="skeleton h-28" />)}
         {stats.map(([label, value, icon, tone, dec]) => (
-          <Item key={label} variants={itemVariant} className={`rounded-3xl border border-coffee-100 bg-gradient-to-br ${tone} p-5 shadow-soft`}>
-            <div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wider text-coffee-600">{label}</p><Icon name={icon} className="h-5 w-5 text-coffee-700" /></div>
-            <p className="mt-2 font-display text-3xl font-extrabold tabular-nums"><CountUp value={value} decimals={dec ?? 0} prefix={dec ? "₱" : ""} /></p>
+          <Item key={label} variants={itemVariant} className={`min-w-0 overflow-hidden rounded-3xl border border-coffee-100 bg-gradient-to-br ${tone} p-4 shadow-soft sm:p-5`}>
+            <div className="flex items-center justify-between gap-2"><p className="min-w-0 truncate text-[11px] font-bold uppercase tracking-wide text-coffee-600 sm:text-xs">{label}</p><Icon name={icon} className="h-5 w-5 shrink-0 text-coffee-700" /></div>
+            <p className="mt-2 truncate font-display text-[clamp(1.25rem,6vw,1.875rem)] font-extrabold tabular-nums"><CountUp value={value} decimals={dec ?? 0} prefix={dec ? "₱" : ""} /></p>
           </Item>
         ))}
       </Stagger>
 
       <Stagger className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {([["/pos", "card", "Counter & POS", "Start orders by code, ring up walk-ins, take cash."], ["/kitchen", "chef", "Kitchen board", "Move orders from new to preparing to ready."], ["/admin/menu", "cake", "Menu manager", "Edit items, photos, prices, stock and availability."], ...(isAdmin ? [["/admin/analytics", "chart", "Sales & orders", "Revenue, best sellers and busy hours."], ["/admin/loyalty", "star", "Loyalty program", "Points rules, rewards and member lookup."], ["/admin/settings", "settings", "Cafe settings", "Hours, days off, features, POS, retention and your team."]] : []), ["/status", "monitor", "Customer screen", "The public order board for a counter TV."], ["/docs?g=staff-manual", "book", "Staff manual", "How to run a shift: POS, kitchen, reservations, music."]] as [string, IconName, string, string][]).map(([href, icon, t, b]) => (
+        {([["/pos", "card", "Counter & POS", "Start orders by code, ring up walk-ins, take cash."], ["/kitchen", "chef", "Kitchen board", "Move orders from new to preparing to ready."], ["/floor", "clipboard", "Floor & waitlist", "Seat guests, free tables, manage the waitlist."], ["/admin/shifts", "clock", "Shifts & cash drawer", "Clock in and out, count the drawer."], ["/admin/schedule", "calendar", "Schedule & time off", "Who works when, and time-off requests."], ...(isAdmin ? [["/admin/report", "receipt", "Daily report", "Sales, refunds, staff and cash for any day. Print or download."], ["/admin/promos", "sparkles", "Promos & happy hours", "Discounts by day, time or date."], ["/admin/feedback", "star", "Customer feedback", "Ratings and comments from receipts."]] : []), ...(isAdmin ? [["/admin/tables", "dashboard", "Floor plan", "Add tables and place them on the map."]] : []), ["/admin/menu", "cake", "Menu manager", "Edit items, photos, prices, stock and availability."], ...(isAdmin ? [["/admin/analytics", "chart", "Sales & orders", "Revenue, best sellers and busy hours."], ["/admin/loyalty", "star", "Loyalty program", "Points rules, rewards and member lookup."], ["/admin/settings", "settings", "Cafe settings", "Hours, days off, features, POS, retention and your team."]] : []), ["/status", "monitor", "Customer screen", "The public order board for a counter TV."], ["/docs?g=staff-manual", "book", "Staff manual", "How to run a shift: POS, kitchen, reservations, music."]] as [string, IconName, string, string][]).map(([href, icon, t, b]) => (
           <Item key={href} variants={itemVariant}><Link href={href} className="card group flex h-full items-start gap-4 p-5 transition-shadow hover:shadow-lift"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-coffee-900 text-orange-100 transition group-hover:rotate-[-8deg] group-hover:scale-110"><Icon name={icon} className="h-6 w-6" /></span><div><p className="font-display text-lg font-bold">{t}</p><p className="mt-1 text-sm text-coffee-600">{b}</p></div></Link></Item>
         ))}
       </Stagger>
@@ -104,6 +104,8 @@ function Admin() {
           {overview?.reservations.map(r => <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-coffee-50/70 px-4 py-3 text-sm"><span className="w-20 font-bold tabular-nums">{niceTime(r.time)}</span><span className="flex-1 font-semibold">{r.name} · {r.partySize} guests</span><span className={`chip capitalize ${statusTone[r.status] ?? "bg-coffee-100"}`}>{r.status}</span><span className="rounded-lg bg-coffee-900 px-2.5 py-1 font-mono text-xs font-bold tracking-widest text-white">{r.code}</span></div>)}
         </div>
       </section>
+
+      {Boolean(overview?.lowStock?.length) && <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-6 rounded-2xl bg-amber-50 px-5 py-4 text-sm font-semibold text-amber-900">Running low: {overview!.lowStock!.map(i => `${i.name} (${i.stock === 0 ? "sold out" : `${i.stock} left`})`).join(", ")}. <Link href="/admin/menu" className="underline">Restock in the menu manager</Link></motion.p>}
 
       {!songsOn && <p className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl bg-amber-50 px-5 py-4 text-sm font-semibold text-amber-900"><Icon name="mute" className="h-5 w-5" />Song requests are switched off. {isAdmin ? <Link href="/admin/settings" className="underline">Turn them on in Cafe settings → Music</Link> : "Ask the owner to turn them on."}</p>}
 

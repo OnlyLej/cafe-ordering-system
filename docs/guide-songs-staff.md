@@ -6,6 +6,9 @@
 3. **Approve first mode**: it waits under *Waiting for approval* until staff approve it.
 4. When the song finishes, its record is **deleted** from the database.
 
+## Explicit songs
+The owner can allow explicit songs but require approval first (Cafe settings → Music). Those requests never play automatically: they appear under **Waiting for approval** on the Admin page. Approve to play or queue it, or reject to delete it. The guest sees "Staff will approve it shortly".
+
 ## Staff tools
 - Speaker controls (previous / play-pause / skip / volume) on **Songs** and **Admin**.
 - **Remove** any queued song. Guests can remove their own.

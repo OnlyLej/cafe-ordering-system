@@ -27,8 +27,14 @@ export type General = {
   /** The last bookable slot is this many minutes before closing. */
   lastSeatingMinutes: number;
   preOrders: boolean;
+  /** Use the total seats of the active tables on the floor plan as the capacity of each time slot. */
+  seatsFromTables: boolean;
+  /** Menu items with this much stock or less are flagged on the dashboard. 0 turns it off. */
+  lowStockThreshold: number;
 
-  features: { songs: boolean; lyrics: boolean; explicitSongs: boolean; showRequesterNames: boolean };
+  features: { feedback: boolean; songs: boolean; lyrics: boolean; explicitSongs: boolean; showRequesterNames: boolean; waitlist: boolean; tableMap: boolean;
+    /** Explicit songs wait for staff approval instead of playing automatically. */
+    explicitApproval: boolean };
 
   pos: {
     taxPercent: number;
@@ -42,6 +48,19 @@ export type General = {
     receiptFooter: string;
     receiptShowPoints: boolean;
     receiptShowAddress: boolean;
+    /** Staff (not just the owner) may refund and edit paid orders. */
+    staffCanRefund: boolean;
+    /** Payments need a clocked-in shift. */
+    requireShift: boolean;
+    receiptShowStaff: boolean;
+    /** Added to every order on top of the (discounted) subtotal. 0 = none. */
+    serviceChargePercent: number;
+    /** Ask for a tip when taking payment. */
+    tips: boolean;
+    /** Apply the best matching promo automatically when an order starts. */
+    autoPromos: boolean;
+    /** "thermal" = narrow roll printer; "a4" = a normal office printer (receipt printed small on top of the page). */
+    receiptPrinter: "thermal" | "a4";
   };
 
   retention: {
@@ -53,6 +72,10 @@ export type General = {
     orderDeleteDays: number;
     /** Unpaid or abandoned song requests older than this many hours are removed. */
     songStaleHours: number;
+    /** Shift and cash-drawer records are deleted after this many days. */
+    shiftDays: number;
+    /** Customer feedback is deleted after this many days. */
+    feedbackDays: number;
   };
 
   customerScreen: { showNowPlaying: boolean; showItemCount: boolean; scale: "normal" | "large" };
@@ -65,10 +88,10 @@ export const DEFAULT_GENERAL: General = {
   cafeName: "The Daily Grind", tagline: "Espresso, pastries, and a playlist you help choose.", address: "", phone: "",
   announcement: { enabled: false, text: "" },
   hours: DEFAULT_HOURS, daysOff: [],
-  reservationsOpen: true, seatsPerSlot: 50, minLeadMinutes: 30, maxAdvanceDays: 30, maxPartySize: 20, slotIntervalMinutes: 30, lastSeatingMinutes: 30, preOrders: true,
-  features: { songs: true, lyrics: true, explicitSongs: true, showRequesterNames: true },
-  pos: { taxPercent: 0, discounts: true, maxDiscountPercent: 100, orderNotes: true, voidReasonRequired: false, autoPrintReceipt: false, receiptPaperMm: 80, receiptHeader: "", receiptFooter: "Thank you! See you again.", receiptShowPoints: true, receiptShowAddress: true },
-  retention: { reservationDays: 7, orderCompactDays: 30, orderDeleteDays: 0, songStaleHours: 24 },
+  reservationsOpen: true, seatsPerSlot: 50, minLeadMinutes: 30, maxAdvanceDays: 30, maxPartySize: 20, slotIntervalMinutes: 30, lastSeatingMinutes: 30, preOrders: true, seatsFromTables: false, lowStockThreshold: 5,
+  features: { feedback: true, songs: true, lyrics: true, explicitSongs: true, showRequesterNames: true, waitlist: true, tableMap: true, explicitApproval: false },
+  pos: { taxPercent: 0, discounts: true, maxDiscountPercent: 100, orderNotes: true, voidReasonRequired: false, autoPrintReceipt: false, receiptPaperMm: 80, receiptHeader: "", receiptFooter: "Thank you! See you again.", receiptShowPoints: true, receiptShowAddress: true, staffCanRefund: false, requireShift: false, receiptShowStaff: true, receiptPrinter: "a4", serviceChargePercent: 0, tips: false, autoPromos: true },
+  retention: { reservationDays: 7, orderCompactDays: 30, orderDeleteDays: 0, songStaleHours: 24, shiftDays: 90, feedbackDays: 365 },
   customerScreen: { showNowPlaying: true, showItemCount: true, scale: "normal" },
 };
 
@@ -123,19 +146,22 @@ export function normalizeGeneral(raw?: Record<string, unknown> | null): General 
     slotIntervalMinutes: pick(Number(r.slotIntervalMinutes), [15, 30, 60] as const, D.slotIntervalMinutes),
     lastSeatingMinutes: int(r.lastSeatingMinutes, D.lastSeatingMinutes, 0, 240),
     preOrders: bool(r.preOrders, D.preOrders),
+    seatsFromTables: bool(r.seatsFromTables, D.seatsFromTables),
+    lowStockThreshold: int(r.lowStockThreshold, D.lowStockThreshold, 0, 1000),
     features: {
-      songs: bool(f.songs, D.features.songs), lyrics: bool(f.lyrics, D.features.lyrics), explicitSongs: bool(f.explicitSongs, D.features.explicitSongs),
-      showRequesterNames: bool(f.showRequesterNames, D.features.showRequesterNames),
+      feedback: bool(f.feedback, D.features.feedback), songs: bool(f.songs, D.features.songs), lyrics: bool(f.lyrics, D.features.lyrics), explicitSongs: bool(f.explicitSongs, D.features.explicitSongs),
+      showRequesterNames: bool(f.showRequesterNames, D.features.showRequesterNames), waitlist: bool(f.waitlist, D.features.waitlist), tableMap: bool(f.tableMap, D.features.tableMap), explicitApproval: bool(f.explicitApproval, D.features.explicitApproval),
     },
     pos: {
       taxPercent: num(p.taxPercent, D.pos.taxPercent, 0, 50), discounts: bool(p.discounts, D.pos.discounts), maxDiscountPercent: int(p.maxDiscountPercent, D.pos.maxDiscountPercent, 1, 100),
       orderNotes: bool(p.orderNotes, D.pos.orderNotes), voidReasonRequired: bool(p.voidReasonRequired, D.pos.voidReasonRequired), autoPrintReceipt: bool(p.autoPrintReceipt, D.pos.autoPrintReceipt),
       receiptPaperMm: pick(Number(p.receiptPaperMm), [58, 80] as const, D.pos.receiptPaperMm), receiptHeader: str(p.receiptHeader, D.pos.receiptHeader, 120), receiptFooter: str(p.receiptFooter, D.pos.receiptFooter, 160),
       receiptShowPoints: bool(p.receiptShowPoints, D.pos.receiptShowPoints), receiptShowAddress: bool(p.receiptShowAddress, D.pos.receiptShowAddress),
+      staffCanRefund: bool(p.staffCanRefund, D.pos.staffCanRefund), requireShift: bool(p.requireShift, D.pos.requireShift), receiptShowStaff: bool(p.receiptShowStaff, D.pos.receiptShowStaff), serviceChargePercent: num(p.serviceChargePercent, D.pos.serviceChargePercent, 0, 30), tips: bool(p.tips, D.pos.tips), autoPromos: bool(p.autoPromos, D.pos.autoPromos), receiptPrinter: pick(p.receiptPrinter, ["thermal", "a4"] as const, D.pos.receiptPrinter),
     },
     retention: {
       reservationDays: int(t.reservationDays, D.retention.reservationDays, 0, 3650), orderCompactDays: int(t.orderCompactDays, D.retention.orderCompactDays, 0, 3650),
-      orderDeleteDays: int(t.orderDeleteDays, D.retention.orderDeleteDays, 0, 3650), songStaleHours: int(t.songStaleHours, D.retention.songStaleHours, 1, 720),
+      orderDeleteDays: int(t.orderDeleteDays, D.retention.orderDeleteDays, 0, 3650), songStaleHours: int(t.songStaleHours, D.retention.songStaleHours, 1, 720), shiftDays: int(t.shiftDays, D.retention.shiftDays, 7, 3650), feedbackDays: int(t.feedbackDays, D.retention.feedbackDays, 30, 3650),
     },
     customerScreen: { showNowPlaying: bool(c.showNowPlaying, D.customerScreen.showNowPlaying), showItemCount: bool(c.showItemCount, D.customerScreen.showItemCount), scale: pick(c.scale, ["normal", "large"] as const, D.customerScreen.scale) },
   };
@@ -150,7 +176,7 @@ export function publicGeneral(g: General) {
     reservationsOpen: g.reservationsOpen, minLeadMinutes: g.minLeadMinutes, maxAdvanceDays: g.maxAdvanceDays, maxPartySize: g.maxPartySize,
     slotIntervalMinutes: g.slotIntervalMinutes, lastSeatingMinutes: g.lastSeatingMinutes, preOrders: g.preOrders,
     features: g.features,
-    pos: { taxPercent: g.pos.taxPercent, discounts: g.pos.discounts, maxDiscountPercent: g.pos.maxDiscountPercent, orderNotes: g.pos.orderNotes, voidReasonRequired: g.pos.voidReasonRequired, autoPrintReceipt: g.pos.autoPrintReceipt, receiptPaperMm: g.pos.receiptPaperMm, receiptHeader: g.pos.receiptHeader, receiptFooter: g.pos.receiptFooter, receiptShowPoints: g.pos.receiptShowPoints, receiptShowAddress: g.pos.receiptShowAddress },
+    pos: { taxPercent: g.pos.taxPercent, discounts: g.pos.discounts, maxDiscountPercent: g.pos.maxDiscountPercent, orderNotes: g.pos.orderNotes, voidReasonRequired: g.pos.voidReasonRequired, autoPrintReceipt: g.pos.autoPrintReceipt, receiptPaperMm: g.pos.receiptPaperMm, receiptHeader: g.pos.receiptHeader, receiptFooter: g.pos.receiptFooter, receiptShowPoints: g.pos.receiptShowPoints, receiptShowAddress: g.pos.receiptShowAddress, receiptShowStaff: g.pos.receiptShowStaff, receiptPrinter: g.pos.receiptPrinter, staffCanRefund: g.pos.staffCanRefund, serviceChargePercent: g.pos.serviceChargePercent, tips: g.pos.tips, autoPromos: g.pos.autoPromos, requireShift: g.pos.requireShift },
     customerScreen: g.customerScreen,
   };
 }

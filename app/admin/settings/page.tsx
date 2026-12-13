@@ -15,6 +15,16 @@ import type { General } from "@/lib/general";
 
 type Member = { uid: string; email: string; name: string; role: string };
 
+function Section({ icon, title, children, hint }: { icon: Parameters<typeof Icon>[0]["name"]; title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <motion.section initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} className="card p-4 sm:p-6">
+      <h2 className="flex items-center gap-2.5 font-display text-xl font-bold sm:text-2xl"><span className="grid h-9 w-9 place-items-center rounded-xl bg-coffee-900 text-orange-100"><Icon name={icon} className="h-5 w-5" /></span>{title}</h2>
+      {hint && <p className="mt-1 text-sm text-coffee-600">{hint}</p>}
+      <div className="mt-4">{children}</div>
+    </motion.section>
+    );
+}
+
 export default function AdminSettingsPage() { return <Gate need="admin" title="Owner access only"><Settings /></Gate>; }
 
 function Settings() {
@@ -68,13 +78,6 @@ function Settings() {
     finally { setAdding(false); }
   }
 
-  const Section = ({ icon, title, children, hint }: { icon: Parameters<typeof Icon>[0]["name"]; title: string; hint?: string; children: React.ReactNode }) => (
-    <motion.section initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }} className="card p-4 sm:p-6">
-      <h2 className="flex items-center gap-2.5 font-display text-xl font-bold sm:text-2xl"><span className="grid h-9 w-9 place-items-center rounded-xl bg-coffee-900 text-orange-100"><Icon name={icon} className="h-5 w-5" /></span>{title}</h2>
-      {hint && <p className="mt-1 text-sm text-coffee-600">{hint}</p>}
-      <div className="mt-4">{children}</div>
-    </motion.section>
-  );
   const text = (label: string, key: "cafeName" | "tagline" | "address" | "phone", max: number) => g && <label className="block text-sm font-bold">{label}<input className="input mt-1.5" maxLength={max} value={g[key]} onChange={e => set(key, e.target.value)} /></label>;
   const today = todayManila();
   const farEnd = `${Number(today.slice(0, 4)) + 2}-12-31`;
@@ -129,8 +132,9 @@ function Settings() {
           <Section icon="note" title="Reservations">
             <Switch checked={g.reservationsOpen} onChange={v => set("reservationsOpen", v)} label="Accept online reservations" hint="Turn off to pause bookings (for example when fully booked)." />
             <Switch checked={g.preOrders} onChange={v => set("preOrders", v)} label="Allow pre-orders with a reservation" hint="Guests can add menu items when they book." />
+            <Switch checked={g.seatsFromTables} onChange={v => set("seatsFromTables", v)} label="Use my floor plan for capacity" hint="Each time slot holds as many guests as the active tables have seats (Admin → Floor plan)." />
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <NumberField label="Seats per time slot" value={g.seatsPerSlot} min={1} max={500} onChange={v => set("seatsPerSlot", v)} />
+              <NumberField label="Seats per time slot" value={g.seatsPerSlot} min={1} max={500} onChange={v => set("seatsPerSlot", v)} hint="Ignored when the switch below is on." />
               <NumberField label="Largest party" value={g.maxPartySize} min={1} max={100} onChange={v => set("maxPartySize", v)} suffix="guests" />
               <NumberField label="Book at least this far ahead" value={g.minLeadMinutes} min={0} max={1440} onChange={v => set("minLeadMinutes", v)} suffix="min" />
               <NumberField label="Book up to this far ahead" value={g.maxAdvanceDays} min={1} max={365} onChange={v => set("maxAdvanceDays", v)} suffix="days" />
@@ -139,11 +143,25 @@ function Settings() {
             </div>
           </Section>
 
+          <Section icon="cake" title="Stock alerts" hint="Items with limited stock are flagged on the Admin dashboard.">
+            <NumberField label="Warn when stock is" value={g.lowStockThreshold} min={0} max={1000} suffix="or less" onChange={v => set("lowStockThreshold", v)} hint="0 turns the warning off." />
+          </Section>
+
+          <Section icon="clipboard" title="Waitlist & tables" hint="Floor map and the walk-in waitlist. Build your floor plan in Admin → Floor plan.">
+            <Switch checked={g.features.tableMap} onChange={v => setIn("features", { tableMap: v })} label="Table map for staff" hint="Shows the floor plan on the Floor page." />
+            <Switch checked={g.features.waitlist} onChange={v => setIn("features", { waitlist: v })} label="Online waitlist" hint="Guests can join from /waitlist while you are open. Entries are deleted after a day." />
+          </Section>
+
+          <Section icon="star" title="Customer feedback">
+            <Switch checked={g.features.feedback} onChange={v => setIn("features", { feedback: v })} label="Let customers rate their order" hint="A rating link is printed on every receipt." />
+          </Section>
+
           <Section icon="music" title="Music" hint="Playlist, moderation and the speaker are in Admin → Song requests.">
             <Switch checked={g.features.songs} onChange={v => setIn("features", { songs: v })} label="Song requests" hint="Off hides the Songs page everywhere, blocks requests and stops auto-play." />
             <div className={g.features.songs ? "" : "pointer-events-none opacity-40"}>
               <Switch checked={g.features.lyrics} onChange={v => setIn("features", { lyrics: v })} label="Show synced lyrics" hint="Animated word-by-word lyrics under the now-playing card." />
               <Switch checked={g.features.explicitSongs} onChange={v => setIn("features", { explicitSongs: v })} label="Allow explicit songs" />
+              <div className={g.features.explicitSongs ? "" : "pointer-events-none opacity-40"}><Switch checked={g.features.explicitApproval} onChange={v => setIn("features", { explicitApproval: v })} label="Explicit songs need approval first" hint="They wait in Admin → Waiting for approval and only play after staff approve. Other songs still play automatically." /></div>
               <Switch checked={g.features.showRequesterNames} onChange={v => setIn("features", { showRequesterNames: v })} label="Show who requested each song" />
             </div>
           </Section>
@@ -151,18 +169,25 @@ function Settings() {
           <Section icon="card" title="POS & receipts">
             <div className="grid gap-4 sm:grid-cols-2">
               <NumberField label="Tax added to orders" value={g.pos.taxPercent} onChange={v => setIn("pos", { taxPercent: v })}  min={0} max={50} step={0.5} suffix="%" hint="0 means no tax. Tax is added after any discount." />
+              <NumberField label="Service charge" value={g.pos.serviceChargePercent} min={0} max={30} step={0.5} suffix="%" onChange={v => setIn("pos", { serviceChargePercent: v })} hint="Added on top of every order (after discounts). 0 means none." />
               <NumberField label="Largest discount allowed" value={g.pos.maxDiscountPercent} onChange={v => setIn("pos", { maxDiscountPercent: v })}  min={1} max={100} suffix="%" />
             </div>
             <div className="mt-2">
+              <Switch checked={g.pos.tips} onChange={v => setIn("pos", { tips: v })} label="Ask for a tip when taking payment" hint="Tips are kept out of sales totals and counted in the cash drawer." />
+              <Switch checked={g.pos.autoPromos} onChange={v => setIn("pos", { autoPromos: v })} label="Apply promos automatically" hint="Set them up in Admin → Promos & happy hours." />
               <Switch checked={g.pos.discounts} onChange={v => setIn("pos", { discounts: v })} label="Allow discounts at the counter" />
               <Switch checked={g.pos.orderNotes} onChange={v => setIn("pos", { orderNotes: v })} label="Kitchen notes on orders" />
               <Switch checked={g.pos.voidReasonRequired} onChange={v => setIn("pos", { voidReasonRequired: v })} label="Ask for a reason when voiding" />
+              <Switch checked={g.pos.staffCanRefund} onChange={v => setIn("pos", { staffCanRefund: v })} label="Staff can refund and edit paid orders" hint="Off means only the owner can. Every change is saved with the person's name and reason." />
+              <Switch checked={g.pos.requireShift} onChange={v => setIn("pos", { requireShift: v })} label="Require clock-in before taking payment" hint="Makes sure every peso is counted in someone's cash drawer." />
+              <Switch checked={g.pos.receiptShowStaff} onChange={v => setIn("pos", { receiptShowStaff: v })} label="Show cashier and barista on receipts" />
               <Switch checked={g.pos.autoPrintReceipt} onChange={v => setIn("pos", { autoPrintReceipt: v })} label="Print the receipt automatically after payment" />
               <Switch checked={g.pos.receiptShowAddress} onChange={v => setIn("pos", { receiptShowAddress: v })} label="Show address and phone on receipts" />
               <Switch checked={g.pos.receiptShowPoints} onChange={v => setIn("pos", { receiptShowPoints: v })} label="Show loyalty points on receipts" />
             </div>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <label className="block text-sm font-bold">Paper width<select className="input mt-1.5" value={g.pos.receiptPaperMm} onChange={e => setIn("pos", { receiptPaperMm: Number(e.target.value) as 58 | 80 })}><option value={80}>80 mm</option><option value={58}>58 mm</option></select></label>
+              <label className="block text-sm font-bold">Printer type<select className="input mt-1.5" value={g.pos.receiptPrinter} onChange={e => setIn("pos", { receiptPrinter: e.target.value as "thermal" | "a4" })}><option value="thermal">Receipt roll (thermal)</option><option value="a4">Normal printer (A4 / Letter)</option></select><span className="mt-1 block text-xs font-normal text-coffee-600">Not sure? Choose "Normal printer", it works with any printer.</span></label>
               <label className="block text-sm font-bold">Receipt top line<input className="input mt-1.5" maxLength={120} value={g.pos.receiptHeader} onChange={e => setIn("pos", { receiptHeader: e.target.value })} placeholder="e.g. TIN 000-000-000" /></label>
               <label className="block text-sm font-bold sm:col-span-2">Receipt footer<input className="input mt-1.5" maxLength={160} value={g.pos.receiptFooter} onChange={e => setIn("pos", { receiptFooter: e.target.value })} /></label>
             </div>
@@ -179,6 +204,8 @@ function Settings() {
               <NumberField label="Delete reservations after" value={g.retention.reservationDays} onChange={v => setIn("retention", { reservationDays: v })}  min={0} max={3650} suffix="days" hint="Counted from the reservation date." />
               <NumberField label="Shrink orders to a minimal record after" value={g.retention.orderCompactDays} onChange={v => setIn("retention", { orderCompactDays: v })}  min={0} max={3650} suffix="days" hint="Keeps date, items and totals only. Sales reports still work." />
               <NumberField label="Delete orders after" value={g.retention.orderDeleteDays} onChange={v => setIn("retention", { orderDeleteDays: v })}  min={0} max={3650} suffix="days" hint="0 keeps the minimal record forever." />
+              <NumberField label="Delete customer feedback after" value={g.retention.feedbackDays} min={30} max={3650} suffix="days" onChange={v => setIn("retention", { feedbackDays: v })} />
+              <NumberField label="Delete shift and drawer records after" value={g.retention.shiftDays} min={7} max={3650} suffix="days" onChange={v => setIn("retention", { shiftDays: v })} />
               <NumberField label="Clear stuck song requests after" value={g.retention.songStaleHours} onChange={v => setIn("retention", { songStaleHours: v })}  min={1} max={720} suffix="hours" hint="Finished songs are always deleted at once." />
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-3">

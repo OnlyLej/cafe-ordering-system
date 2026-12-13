@@ -39,7 +39,9 @@ export const POST = handle(async (request: Request) => {
   const dupes = await adminDb.collection("songRequests").where("trackId", "==", b.trackId).limit(20).get();
   if (dupes.docs.some(d => [...LIVE_STATUSES, "pending"].includes(String(d.data().status)))) return error("ALREADY_QUEUED", "That song is already in the queue", 409);
 
-  const auto = settings.moderationMode !== "manual";
+  // Explicit songs can be held for a staff decision even when everything else plays automatically.
+  const holdExplicit = Boolean(b.explicit) && general.features.explicitApproval;
+  const auto = settings.moderationMode !== "manual" && !holdExplicit;
   const requestedBy = (user as { name?: string }).name?.split(" ")[0] ?? "Guest";
   const ref = adminDb.collection("songRequests").doc();
   const { orderId: _o, ...rest } = b;

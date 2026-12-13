@@ -16,7 +16,7 @@ const shortDay = (iso: string) => new Date(`${iso}T00:00:00+08:00`).toLocaleDate
 const hourLabel = (h: number) => `${((h + 11) % 12) + 1}${h >= 12 ? "pm" : "am"}`;
 
 function Stat({ icon, label, value }: { icon: IconName; label: string; value: string }) {
-  return <div className="card flex items-center gap-4 p-5"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-orange-100 text-ember-600"><Icon name={icon} className="h-6 w-6" /></span><div><p className="text-xs font-bold uppercase tracking-wider text-coffee-600">{label}</p><p className="font-display text-2xl font-bold tabular-nums">{value}</p></div></div>;
+  return <div className="card flex min-w-0 items-center gap-3 overflow-hidden p-4 sm:gap-4 sm:p-5"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-orange-100 text-ember-600 sm:h-12 sm:w-12"><Icon name={icon} className="h-6 w-6" /></span><div className="min-w-0"><p className="truncate text-[11px] font-bold uppercase tracking-wide text-coffee-600 sm:text-xs">{label}</p><p className="truncate font-display text-[clamp(1.25rem,5.5vw,1.5rem)] font-bold tabular-nums">{value}</p></div></div>;
 }
 
 function Report() {
@@ -85,8 +85,18 @@ function Report() {
             <section className="card p-4 sm:p-6" aria-label="Busy hours">
               <h2 className="font-display text-xl font-bold">Busy hours</h2>
               {data.totals.orders > 0 && <p className="mt-1 text-sm text-coffee-600">Busiest around <b>{hourLabel(busiest)}</b>.</p>}
-              <div className="mt-5 flex h-36 items-end gap-1" aria-hidden>
-                {data.hours.map((n, h) => h >= 6 && h <= 21 ? <div key={h} className="flex h-full flex-1 flex-col items-center justify-end gap-1"><div className="w-full min-h-[2px] rounded-t bg-coffee-700" style={{ height: `${(n / maxHour) * 100}%`, opacity: h === busiest && n > 0 ? 1 : 0.55 }} /><span className="text-[10px] text-coffee-600">{h % 3 === 0 ? hourLabel(h) : ""}</span></div> : null)}
+              <div className="mt-5" aria-hidden>
+                <div className="flex h-32 items-end gap-[3px] border-b border-coffee-100 sm:gap-1.5">
+                  {data.hours.map((n, h) => h >= 6 && h <= 21 ? (
+                    <div key={h} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
+                      {n > 0 && h === busiest && <span className="mb-1 text-[10px] font-bold text-ember-600">{n}</span>}
+                      <motion.div className="w-full rounded-t-md" initial={{ height: 0 }} animate={{ height: n > 0 ? `${Math.max(6, (n / Math.max(1, maxHour)) * 100)}%` : 2 }} transition={{ duration: 0.6, delay: (h - 6) * 0.03, ease: [0.22, 1, 0.36, 1] }} style={{ opacity: n > 0 ? (h === busiest ? 1 : 0.6) : 0.2, background: h === busiest && n > 0 ? "#f97316" : "#6b4423" }} />
+                    </div>
+                  ) : null)}
+                </div>
+                <div className="mt-1.5 flex gap-[3px] sm:gap-1.5">
+                  {data.hours.map((_, h) => h >= 6 && h <= 21 ? <span key={h} className="min-w-0 flex-1 text-center text-[9px] leading-tight text-coffee-600 sm:text-[10px]">{h % 3 === 0 ? hourLabel(h).replace(" ", "") : ""}</span> : null)}
+                </div>
               </div>
               <table className="sr-only"><caption>Paid orders by hour</caption><thead><tr><th>Hour</th><th>Orders</th></tr></thead><tbody>{data.hours.map((n, h) => n ? <tr key={h}><td>{hourLabel(h)}</td><td>{n}</td></tr> : null)}</tbody></table>
             </section>

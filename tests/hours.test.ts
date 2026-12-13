@@ -32,3 +32,12 @@ describe("speaker idle detection", () => {
   it("parked at the start or end of a song is idle", () => { expect(isIdle({ isPlaying: false, progressMs: 0, item })).toBe(true); expect(isIdle({ isPlaying: false, progressMs: 199_000, item })).toBe(true); });
   it("paused mid-song is not idle", () => { expect(isIdle({ isPlaying: false, progressMs: 90_000, item })).toBe(false); });
 });
+
+describe("week math used by the schedule", () => {
+  it("weeks start on Monday", () => {
+    const add = (d: string, n: number) => new Date(new Date(`${d}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+    const mondayOf = (d: string) => add(d, -((weekday(d) + 6) % 7));
+    expect(mondayOf("2026-12-13")).toBe("2026-12-07");
+    expect(mondayOf("2026-12-14")).toBe("2026-12-14");
+  });
+});

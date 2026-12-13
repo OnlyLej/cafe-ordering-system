@@ -8,6 +8,7 @@ import { now } from "@/lib/server-utils";
 import { canTransition, FINISHED_STATUSES, normalizeStatus } from "@/lib/orders";
 import { refreshMenu } from "@/lib/menu-cache";
 import { getGeneral } from "@/lib/settings";
+import { staffName } from "@/lib/staff";
 
 type Ctx = { params: Promise<{ id: string }> };
 const body = z.object({ status: z.enum(["preparing", "ready", "completed", "cancelled"]), reason: z.string().trim().max(80).optional() });
@@ -33,7 +34,7 @@ export const PATCH = handle(async (request: Request, { params }: Ctx) => {
       if (status === "cancelled" && order.paymentStatus === "paid") throw new Error("PAID");
       const stockLines = (order.stockLines ?? []) as { itemId: string; quantity: number }[];
       if (status === "cancelled") for (const l of stockLines) tx.update(adminDb.collection("menuItems").doc(l.itemId), { stock: FieldValue.increment(l.quantity) });
-      tx.update(ref, { status, [`${status}At`]: now(), updatedBy: staff.uid, ...(status === "cancelled" && reason ? { voidReason: reason } : {}) });
+      tx.update(ref, { status, [`${status}At`]: now(), updatedBy: staff.uid, ...(status === "cancelled" && reason ? { voidReason: reason } : {}), ...(status === "preparing" && !order.baristaName ? { baristaId: staff.uid, baristaName: staffName(staff) } : {}) });
       tx.set(adminDb.collection("auditLogs").doc(), { action: `order.${status}`, actorId: staff.uid, targetId: id, createdAt: now() });
     });
   } catch (e) {

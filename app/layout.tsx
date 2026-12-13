@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Providers from "@/components/providers";
+import { THEME_SCRIPT } from "@/components/theme";
 import SiteChrome from "@/components/site-chrome";
 import SiteFooter from "@/components/site-footer";
 import MusicKeeper from "@/components/music-keeper";
@@ -17,7 +18,8 @@ const sans = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["400", "500", "600
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`scroll-smooth ${display.variable} ${sans.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`scroll-smooth ${display.variable} ${sans.variable}`}>
+      <head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head>
       <body className="antialiased">
         <Providers>
           <MusicKeeper />

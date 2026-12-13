@@ -24,12 +24,12 @@ export default function CaptchaDialog({ open, onToken, onClose, title = "Quick c
   return (
     <AnimatePresence>
       {open && (
-        <motion.div className="fixed inset-0 z-[68] grid place-items-end bg-coffee-950/60 p-3 backdrop-blur-sm sm:place-items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+        <motion.div className="fixed inset-0 z-[68] grid place-items-center bg-coffee-950/60 p-4 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
           <motion.div role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()} initial={{ y: 60, opacity: 0, scale: 0.96 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: "spring", stiffness: 340, damping: 28 }}
-            className="w-full max-w-sm rounded-[2rem] bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center shadow-lift">
+            className="mx-auto w-full max-w-sm rounded-[2rem] bg-white p-6 text-center shadow-lift">
             <p className="font-display text-xl font-bold">{title}</p>
             <p className="mt-1 text-sm text-coffee-600">Please confirm you're a person. It only takes a moment.</p>
-            <div className="mt-4 flex min-h-[70px] justify-center"><Turnstile onToken={t => { if (t) onToken(t); }} resetKey={key} /></div>
+            <div className="mx-auto mt-4 flex min-h-[70px] w-full items-center justify-center overflow-hidden"><Turnstile onToken={t => { if (t) onToken(t); }} resetKey={key} /></div>
             <button type="button" className="btn-ghost mt-4 w-full" onClick={onClose}>Cancel</button>
           </motion.div>
         </motion.div>

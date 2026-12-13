@@ -7,8 +7,11 @@ import { z } from "zod";
 import { refreshMenu } from "@/lib/menu-cache";
 import { findMember } from "@/lib/members";
 import { getGeneral } from "@/lib/settings";
-import { priceOrder } from "@/lib/pricing";
+import { priceOrder, type Discount } from "@/lib/pricing";
 import { discountSchema } from "@/lib/validation";
+import { staffName } from "@/lib/staff";
+import { bestPromo, type Promo } from "@/lib/promos";
+import { manilaNow } from "@/lib/time";
 
 const body = z.object({
   reservationId: z.string().optional(),
@@ -22,6 +25,8 @@ const body = z.object({
   note: z.string().trim().max(140).optional(),
   /** Where the order goes: "Table 4", "Takeaway", a customer's name. */
   label: z.string().trim().max(30).optional(),
+  /** The barista who will make the order, picked from the staff on duty. */
+  barista: z.object({ id: z.string().max(128), name: z.string().trim().max(40) }).optional(),
 }).refine(v => v.reservationId || v.walkin, "reservationId or walkin is required");
 
 type Line = { itemId: string; name: string; price: number; quantity: number; options: string[] };
@@ -40,6 +45,7 @@ export const POST = handle(async (request: Request) => {
   if (parsed.data.discount && !general.pos.discounts) return error("DISCOUNTS_OFF", "Discounts are switched off in settings", 409);
   const note = general.pos.orderNotes ? parsed.data.note || undefined : undefined;
   const label = parsed.data.label || undefined;
+  const promos = general.pos.autoPromos ? (await adminDb.collection("promos").where("active", "==", true).limit(50).get()).docs.map(d => ({ id: d.id, ...d.data() }) as Promo) : [];
   const member = memberCode ? await findMember(memberCode) : null;
   if (memberCode && !member) return error("MEMBER_NOT_FOUND", "No member has that ID", 404);
 
@@ -77,8 +83,17 @@ export const POST = handle(async (request: Request) => {
         lines.push({ itemId: snap.id, name: String(menu.name), price: Number(menu.price), quantity, options: [] });
       }
       if (!lines.length) throw new Error("EMPTY");
-      const totals = priceOrder(lines, { taxPercent: general.pos.taxPercent, discount, maxDiscountPercent: general.pos.maxDiscountPercent });
-      const extras = { ...(discount ? { discount } : {}), ...(note ? { note } : {}), ...(label ? { label } : {}) };
+      const rates = { tax: general.pos.taxPercent, service: general.pos.serviceChargePercent };
+      // No manual discount: apply the best running promo automatically.
+      let applied: Discount | null = discount ?? null;
+      if (!applied && general.pos.autoPromos) {
+        const m = manilaNow();
+        const sub = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+        const p = bestPromo(promos, m.toISOString().slice(0, 10), m.getUTCHours() * 60 + m.getUTCMinutes(), sub);
+        if (p) applied = { type: p.type, value: p.value, reason: p.name, promoId: p.id };
+      }
+      const totals = priceOrder(lines, { taxPercent: rates.tax, servicePercent: rates.service, discount: applied, maxDiscountPercent: general.pos.maxDiscountPercent });
+      const extras = { rates, ...(applied ? { discount: applied } : {}), ...(note ? { note } : {}), ...(label ? { label } : {}), cashierName: staffName(staff), ...(parsed.data.barista ? { baristaId: parsed.data.barista.id, baristaName: parsed.data.barista.name } : {}) };
       const orderRef = adminDb.collection("orders").doc();
       // A signed-in reservation already has an owner. Otherwise the member the staff entered gets the points.
       const reservationUid = reservation?.data()?.uid ?? null;

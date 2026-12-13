@@ -74,3 +74,19 @@ There is no card, wallet, or online payment endpoint. The only payment transitio
 | `GET /api/v1/cron/tick` | cron | Optional 1-minute music keep-alive |
 
 `POST /api/v1/pos/start` also accepts `discount`, `note` and `label`. `POST /api/v1/songs/requests` returns `playback: "started" | "queued"`. Lyrics are no longer proxied by this API; the browser component fetches them.
+
+| `POST /api/v1/orders/{id}/revise` | staff* | Refund or edit a paid order (*owner, or staff when allowed) |
+| `GET/POST /api/v1/admin/shifts` | staff | My shift, clock in/out, cash added/taken out; `onDuty` list |
+| `GET/PUT /api/v1/admin/tables` | staff / owner | Floor plan |
+| `POST /api/v1/admin/tables/{id}` | staff | Seat a reservation, waitlist party or walk-in; free the table |
+| `GET/POST/PATCH /api/v1/admin/waitlist` | staff | Manage the waitlist |
+| `GET/POST/DELETE /api/v1/waitlist` | public | Join, check place (id + token), leave |
+| `GET/POST/DELETE /api/v1/admin/schedule` | staff read / owner write | Weekly schedule (`from`, `to`), add shift, copy week, delete |
+| `POST/PATCH/DELETE /api/v1/admin/timeoff` | staff / owner | Request, decide, withdraw time off |
+| `GET /api/v1/admin/report?date=YYYY-MM-DD` | owner | End-of-day report |
+| `GET /api/v1/promos` | public | Promos running today |
+| `GET/PUT /api/v1/admin/promos` | staff read / owner write | Manage promos |
+| `GET/POST /api/v1/feedback` | public (receipt code) | Order summary / submit a rating |
+| `GET /api/v1/admin/feedback` | owner | Averages and comments |
+
+`POST /api/v1/payments/cash` also accepts `tip` and returns `feedbackCode`.

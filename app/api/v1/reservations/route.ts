@@ -58,13 +58,20 @@ export const POST = handle(async (request: Request) => {
     preOrderItems.push({ itemId: line.itemId, name: String(snap.data()?.name ?? "Item"), quantity: line.quantity, options: line.options });
   }
 
+  // Capacity per time slot: the floor plan's seats when the owner chose that, otherwise the fixed number.
+  let capacity = general.seatsPerSlot;
+  if (general.seatsFromTables) {
+    const t = await adminDb.collection("tables").limit(200).get();
+    const seats = t.docs.reduce((n, d) => (d.data().active === false ? n : n + Number(d.data().seats ?? 0)), 0);
+    if (seats > 0) capacity = seats;
+  }
   const user = await optionalUser(request);
   const guestToken = crypto.randomBytes(18).toString("hex");
   try {
     const created = await adminDb.runTransaction(async tx => {
       const sameSlot = await tx.get(adminDb.collection("reservations").where("date", "==", body.date).where("time", "==", body.time));
       const seats = sameSlot.docs.reduce((sum, doc) => ACTIVE.includes(String(doc.data().status)) ? sum + Number(doc.data().partySize ?? 0) : sum, 0);
-      if (seats + body.partySize > general.seatsPerSlot) throw new Error("SLOT_FULL");
+      if (seats + body.partySize > capacity) throw new Error("SLOT_FULL");
       const code = makeCode();
       const ref = adminDb.collection("reservations").doc();
       tx.set(ref, { ...body, preOrderItems, status: "pending", guestToken, uid: user?.uid ?? null, code, codeUsedAt: null, createdAt: now() });

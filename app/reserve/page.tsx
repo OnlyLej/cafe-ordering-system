@@ -20,6 +20,10 @@ type Errors = Partial<Record<keyof Form, string>>;
 const GROUP_NAMES: [string, (s: string) => boolean][] = [["Morning", t => t < "12:00"], ["Afternoon", t => t >= "12:00" && t < "17:00"], ["Evening", t => t >= "17:00"]];
 const addDays = (iso: string, n: number) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 
+function Err({ errors, k }: { errors: Partial<Record<string, string>>; k: string }) {
+  return <AnimatePresence>{errors[k] && <motion.p id={`${k}-err`} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mt-1.5 text-xs font-semibold text-red-600">{errors[k]}</motion.p>}</AnimatePresence>;
+}
+
 export default function ReservePage() {
   const { user, signIn } = useAuth();
   const toast = useToast();
@@ -101,13 +105,13 @@ export default function ReservePage() {
 
   function again() { locked.current = false; setSuccess(null); setCart({}); setForm(f => ({ ...f, date: "", time: "", notes: "" })); }
   const field = (k: keyof Form) => ({ "aria-invalid": Boolean(errors[k]) || undefined, "aria-describedby": errors[k] ? `${k}-err` : undefined });
-  const Err = ({ k }: { k: keyof Errors }) => <AnimatePresence>{errors[k] && <motion.p id={`${k}-err`} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mt-1.5 text-xs font-semibold text-red-600">{errors[k]}</motion.p>}</AnimatePresence>;
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-5 sm:py-10 lg:py-14">
       <Confetti fire={fire} />
       <CaptchaDialog open={askCaptcha} onClose={() => setAskCaptcha(false)} onToken={t => void send(t)} title="Confirm your reservation" />
       <PageHeader eyebrow="Table booking" title={<>Reserve & <span className="text-grad">pre-order</span></>}>Pick a time, add what you'd like, and pay cash at the counter. Your order starts when you give us your code.</PageHeader>
+      {settings.features.waitlist && <p className="mt-3 text-sm text-coffee-600">Need a table right now? <Link href="/waitlist" className="font-bold text-ember-600 underline">Join the waitlist</Link>.</p>}
 
       {!user && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-coffee-900 px-5 py-4 text-sm text-coffee-100"><span className="flex items-center gap-2"><Icon name="star" className="h-4 w-4 shrink-0 text-ember-400" />Sign in before booking to earn loyalty points on this order and see it in your account.</span><button type="button" className="btn-ember btn-sm" onClick={() => void signIn()}>Sign in</button></motion.div>}
 
@@ -120,7 +124,7 @@ export default function ReservePage() {
               <p className="mb-1.5 text-sm font-bold">Date</p>
               <DatePicker value={form.date} onChange={d => set("date", d)} min={minDate} max={maxDate} isDisabled={dayNote} invalid={Boolean(errors.date)} describedBy={errors.date ? "date-err" : undefined} />
             </div>
-            <Err k="date" />
+            <Err errors={errors} k="date" />
 
             <div className="mt-5">
               <p className="text-sm font-bold">Time <span className="font-normal text-coffee-500">({lead} minutes ahead or more)</span></p>
@@ -134,7 +138,7 @@ export default function ReservePage() {
                     ); })}
                   </div>
                 </div>) : null; })}
-              <Err k="time" />
+              <Err errors={errors} k="time" />
             </div>
 
             <div className="mt-6 flex items-center justify-between rounded-2xl bg-coffee-50 p-4">
@@ -150,8 +154,8 @@ export default function ReservePage() {
           <section className="card p-4 sm:p-6">
             <h2 className="flex items-center gap-3 font-display text-xl font-bold"><span className="grid h-8 w-8 place-items-center rounded-full bg-coffee-900 text-sm text-white">2</span>Who's it for?</h2>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm font-bold">Name<input className="input mt-1.5" autoComplete="name" value={form.name} onChange={e => set("name", e.target.value)} placeholder="Juan dela Cruz" {...field("name")} /><Err k="name" /></label>
-              <label className="block text-sm font-bold">Phone<input className="input mt-1.5" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="0917 123 4567" {...field("phone")} /><Err k="phone" /></label>
+              <label className="block text-sm font-bold">Name<input className="input mt-1.5" autoComplete="name" value={form.name} onChange={e => set("name", e.target.value)} placeholder="Juan dela Cruz" {...field("name")} /><Err errors={errors} k="name" /></label>
+              <label className="block text-sm font-bold">Phone<input className="input mt-1.5" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="0917 123 4567" {...field("phone")} /><Err errors={errors} k="phone" /></label>
             </div>
             <label className="mt-4 block text-sm font-bold">Notes <span className="font-normal text-coffee-500">(optional)</span><textarea className="input mt-1.5 !h-auto min-h-[84px] py-3" value={form.notes} maxLength={500} onChange={e => set("notes", e.target.value)} placeholder="Window seat, birthday, allergies…" /></label>
           </section>

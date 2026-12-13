@@ -38,14 +38,14 @@ export const generalSettingsSchema = z.object({
   daysOff: z.array(z.object({ id: z.string().max(40).optional(), date: ymd, endDate: ymd.optional(), reason: z.string().trim().max(80).optional() })).max(200),
   reservationsOpen: z.boolean(), seatsPerSlot: z.number().int().min(1).max(500), minLeadMinutes: z.number().int().min(0).max(1440),
   maxAdvanceDays: z.number().int().min(1).max(365), maxPartySize: z.number().int().min(1).max(100),
-  slotIntervalMinutes: z.union([z.literal(15), z.literal(30), z.literal(60)]), lastSeatingMinutes: z.number().int().min(0).max(240), preOrders: z.boolean(),
-  features: z.object({ songs: z.boolean(), lyrics: z.boolean(), explicitSongs: z.boolean(), showRequesterNames: z.boolean() }),
+  slotIntervalMinutes: z.union([z.literal(15), z.literal(30), z.literal(60)]), lastSeatingMinutes: z.number().int().min(0).max(240), preOrders: z.boolean(), seatsFromTables: z.boolean(), lowStockThreshold: z.number().int().min(0).max(1000),
+  features: z.object({ feedback: z.boolean(), songs: z.boolean(), lyrics: z.boolean(), explicitSongs: z.boolean(), showRequesterNames: z.boolean(), waitlist: z.boolean(), tableMap: z.boolean(), explicitApproval: z.boolean() }),
   pos: z.object({
     taxPercent: z.number().min(0).max(50), discounts: z.boolean(), maxDiscountPercent: z.number().int().min(1).max(100), orderNotes: z.boolean(), voidReasonRequired: z.boolean(),
     autoPrintReceipt: z.boolean(), receiptPaperMm: z.union([z.literal(58), z.literal(80)]), receiptHeader: z.string().trim().max(120), receiptFooter: z.string().trim().max(160),
-    receiptShowPoints: z.boolean(), receiptShowAddress: z.boolean(),
+    receiptShowPoints: z.boolean(), receiptShowAddress: z.boolean(), staffCanRefund: z.boolean(), serviceChargePercent: z.number().min(0).max(30), tips: z.boolean(), autoPromos: z.boolean(), requireShift: z.boolean(), receiptShowStaff: z.boolean(), receiptPrinter: z.enum(["thermal", "a4"]),
   }),
-  retention: z.object({ reservationDays: z.number().int().min(0).max(3650), orderCompactDays: z.number().int().min(0).max(3650), orderDeleteDays: z.number().int().min(0).max(3650), songStaleHours: z.number().int().min(1).max(720) }),
+  retention: z.object({ reservationDays: z.number().int().min(0).max(3650), orderCompactDays: z.number().int().min(0).max(3650), orderDeleteDays: z.number().int().min(0).max(3650), songStaleHours: z.number().int().min(1).max(720), shiftDays: z.number().int().min(7).max(3650), feedbackDays: z.number().int().min(30).max(3650) }),
   customerScreen: z.object({ showNowPlaying: z.boolean(), showItemCount: z.boolean(), scale: z.enum(["normal", "large"]) }),
 });
 export const teamSchema = z.object({ email: z.string().trim().toLowerCase().email().max(200), role: z.enum(["staff", "customer"]) });

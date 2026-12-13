@@ -10,7 +10,7 @@ export function Switch({ checked, onChange, label, hint, disabled }: { checked: 
       <span className="min-w-0 flex-1"><span className="block text-sm font-bold">{label}</span>{hint && <span className="mt-0.5 block text-xs text-coffee-600">{hint}</span>}</span>
       <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
         className={`relative mt-0.5 h-7 w-12 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-offset-4 ${checked ? "bg-ember-500" : "bg-coffee-200"}`}>
-        <motion.span layout transition={{ type: "spring", stiffness: 600, damping: 32 }} className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-soft ${checked ? "right-0.5" : "left-0.5"}`} />
+        <motion.span layout transition={{ type: "spring", stiffness: 600, damping: 32 }} className={`absolute top-0.5 h-6 w-6 rounded-full !bg-white shadow-soft ${checked ? "right-0.5" : "left-0.5"}`} />
       </button>
     </label>
   );

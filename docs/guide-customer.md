@@ -17,3 +17,9 @@ The **Order status** screen shows the numbers being prepared and ready.
 
 ## Opening hours
 Shown in the footer and on the home page. Public holidays and closures appear as crossed-out dates when booking.
+
+## Waitlist
+If there is no table, open **Waitlist**, enter your name, phone and party size. Keep the page open: it shows your place in line and tells you when your table is ready. You can leave the list at any time.
+
+## Rate your order, language and dark mode
+Scan or open the link at the bottom of your receipt to rate your order (1 to 5 stars, with an optional comment). Use **EN / FIL** to read the site in English or Filipino, and the moon button for dark mode. Both are remembered on your device.

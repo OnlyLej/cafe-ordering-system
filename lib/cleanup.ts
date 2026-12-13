@@ -6,6 +6,7 @@
  *  - orders: cut down to a minimal record after N days (date, total, items, payment), optionally deleted later
  *  - song requests: finished ones are deleted straight away; stuck ones are swept here
  *  - audit logs: deleted after 90 days
+ *  - shifts and cash-drawer entries: deleted after `shiftDays`; waitlist entries after 24 hours
  */
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "./firebase-admin";
@@ -14,7 +15,7 @@ import { todayManila } from "./time";
 import { compactedOrder } from "./compact";
 
 const DAY = 86_400_000;
-export type CleanupResult = { reservations: number; ordersCompacted: number; ordersDeleted: number; songs: number; auditLogs: number };
+export type CleanupResult = { reservations: number; ordersCompacted: number; ordersDeleted: number; songs: number; auditLogs: number; shifts: number; waitlist: number; schedule: number; feedback: number };
 
 async function deleteAll(docs: FirebaseFirestore.QueryDocumentSnapshot[]) {
   for (let i = 0; i < docs.length; i += 400) {
@@ -37,7 +38,7 @@ async function drain(make: () => FirebaseFirestore.Query, rounds = 5) {
   return total;
 }
 
-const DROP = ["stockLines", "startedBy", "paidBy", "updatedBy", "tendered", "change", "memberCode", "linkedBy", "reservationId", "preparingAt", "readyAt", "completedAt", "cancelledAt", "note", "table", "discount", "voidReason"];
+const DROP = ["stockLines", "startedBy", "paidBy", "updatedBy", "tendered", "change", "memberCode", "linkedBy", "reservationId", "preparingAt", "readyAt", "completedAt", "cancelledAt", "note", "table", "discount", "voidReason", "cashierName", "baristaId", "baristaName", "paidByName", "revisions", "feedbackCode", "rated"];
 
 async function compactOrders(days: number) {
   const mref = adminDb.collection("settings").doc("maintenance");
@@ -65,7 +66,7 @@ async function compactOrders(days: number) {
 
 export async function runCleanup(g: General): Promise<CleanupResult> {
   const r = g.retention;
-  const out: CleanupResult = { reservations: 0, ordersCompacted: 0, ordersDeleted: 0, songs: 0, auditLogs: 0 };
+  const out: CleanupResult = { reservations: 0, ordersCompacted: 0, ordersDeleted: 0, songs: 0, auditLogs: 0, shifts: 0, waitlist: 0, schedule: 0, feedback: 0 };
 
   if (r.reservationDays > 0) {
     const cutoff = new Date(new Date(`${todayManila()}T00:00:00Z`).getTime() - r.reservationDays * DAY).toISOString().slice(0, 10);
@@ -79,6 +80,13 @@ export async function runCleanup(g: General): Promise<CleanupResult> {
   out.songs += await drain(() => adminDb.collection("songRequests").where("status", "in", ["played", "cancelled", "rejected"]), 3);
   out.songs += await drain(() => adminDb.collection("songRequests").where("createdAt", "<", Timestamp.fromMillis(Date.now() - r.songStaleHours * 3600_000)), 3);
   out.auditLogs = await drain(() => adminDb.collection("auditLogs").where("createdAt", "<", Timestamp.fromMillis(Date.now() - 90 * DAY)), 3);
+
+  const shiftCut = Timestamp.fromMillis(Date.now() - r.shiftDays * DAY);
+  out.shifts = await drain(() => adminDb.collection("drawerEntries").where("createdAt", "<", shiftCut), 3) + await drain(() => adminDb.collection("shifts").where("clockIn", "<", shiftCut), 3);
+  const schedCut = new Date(Date.now() - r.shiftDays * DAY).toISOString().slice(0, 10);
+  out.schedule = await drain(() => adminDb.collection("schedule").where("date", "<", schedCut), 3) + await drain(() => adminDb.collection("timeOff").where("endDate", "<", schedCut), 3);
+  out.feedback = await drain(() => adminDb.collection("feedback").where("createdAt", "<", Timestamp.fromMillis(Date.now() - r.feedbackDays * DAY)), 3);
+  out.waitlist = await drain(() => adminDb.collection("waitlist").where("createdAt", "<", Timestamp.fromMillis(Date.now() - 24 * 3600_000)), 3);
 
   await adminDb.collection("settings").doc("maintenance").set({ lastRunAt: Date.now(), lastResult: out }, { merge: true });
   return out;

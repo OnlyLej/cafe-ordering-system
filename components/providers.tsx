@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, reauthenticateWithPopup, signInWithPopup, signOut as fbSignOut, type User } from "firebase/auth";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { LangProvider } from "./lang";
 import { getFirebaseAuth, googleProvider } from "@/lib/firebase";
 import type { Role } from "@/lib/types";
 import { Icon } from "./icon";
@@ -96,6 +97,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <MotionConfig reducedMotion="user">
+    <LangProvider>
     <AuthCtx.Provider value={value}>
       <ToastCtx.Provider value={toast}>
         {children}
@@ -112,6 +114,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
         </div>
       </ToastCtx.Provider>
     </AuthCtx.Provider>
+    </LangProvider>
     </MotionConfig>
   );
 }

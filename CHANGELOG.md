@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Promos by day, time, date range and minimum spend, applied automatically. Service charge and tips (tracked in drawer and report).
+- Customer feedback from a receipt link, with an owner dashboard. Filipino language option and dark mode for the public pages.
+
+- Daily sales and cash report (print, CSV), low-stock alerts on the dashboard, optional reservation capacity from the floor plan.
+
+- Option: explicit songs wait for staff approval instead of auto-playing.
+
+- Staff schedule (weekly view, add shifts, copy week) and time-off requests with owner approval.
+
+- Refunds and editing paid orders (reason required, stock, points and cash drawer follow, full history). Cashier and barista names on orders, kitchen cards and receipts.
+- Staff shifts with clock-in, opening float, paid in/out and a counted drawer at clock-out with variance.
+- Floor plan editor, live table map with seating, and a public waitlist with live place in line.
+- Receipt printer choice (roll or normal printer). Customer screen is text only with stable enter/exit animations; busy-hours chart, dashboard cards, song rows, captcha pop-up and settings inputs fixed for mobile.
+
 - Opening hours per weekday and days off (single dates or ranges), enforced on the server and shown in the footer and home page.
 - Reservations use a calendar date picker; slots come from the hours; party size, lead time and booking window are settings.
 - Many settings are now toggles; new sections for reservations, music, POS and receipts, customer screen and data retention.

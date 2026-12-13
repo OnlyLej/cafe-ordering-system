@@ -42,3 +42,18 @@ Missing-index errors are fixed by deploying `firestore.indexes.json`.
 - `settings/maintenance`: `lastRunAt`, `lastResult`, `ordersCompactedUpTo`.
 - `songSettings/nowPlaying`: the request currently on the speaker. `songSettings/player`: staff pause flag and last auto-play error.
 - New order fields: `discount`, `note`, `label`, `voidReason`, `totals.{subtotal,discount,tax,total}`.
+
+## Shifts, drawer, tables, waitlist, refunds
+- `shifts`: `{staffId, staffName, status open|closed, openingFloat, clockIn, clockOut, closingCount, expected, variance, totals}`.
+- `drawerEntries`: `{shiftId, type sale|refund|extra|paid_in|paid_out, amount (signed), orderId, staffName, reason}`. Deleted after `retention.shiftDays`.
+- `tables`: `{name, seats, x, y (percent), shape, active, status free|occupied, partyName, partySize, reservationId, waitlistId, seatedAt}`.
+- `waitlist`: `{name, phone, partySize, status waiting|notified|seated|left, token, createdAt}`. Deleted after 24 hours.
+- Orders gain `cashierName`, `paidByName`, `baristaId`, `baristaName`, `revisions[]` (`at, by, reason, before, after, delta`), `refundedTotal`; a fully refunded order has `status: cancelled`, `paymentStatus: refunded`.
+
+- `schedule`: `{date, staffId, staffName, start, end, role?, note?}`. `timeOff`: `{staffId, staffName, startDate, endDate, reason, status pending|approved|declined}`. Both deleted after `retention.shiftDays`.
+
+## Promos, tips, feedback
+- `promos`: `{name, type percent|amount, value, days[], from?, to?, startDate?, endDate?, minSpend?, active}`.
+- Orders: `rates{tax,service}` (the rates at the time, so later edits never change old prices), `totals.service`, `tip`, `feedbackCode`, `rated`, `discount.promoId`.
+- `feedback` (doc id = order id): `{rating, comment, cashierName, baristaName, items[], createdAt}`. Deleted after `retention.feedbackDays`.
+- Drawer entries gain type `tip`.
